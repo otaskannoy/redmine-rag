@@ -14,11 +14,16 @@ from redmine_rag.seed import generate_dummy_records, main, seed_dummy_data
 
 
 def test_generate_dummy_records_creates_expected_count_and_urls() -> None:
-    records = generate_dummy_records(12, base_url="https://redmine.example.com/")
-    assert len(records) == 12
-    assert records[0].id == 10001
-    assert records[0].url == "https://redmine.example.com/issues/10001"
-    assert records[10].subject.endswith("（事例11）")
+    generated = generate_dummy_records(12, base_url="https://redmine.example.com/")
+    assert len(generated) == 12
+    first_rec, first_cfs = generated[0]
+    assert first_rec.id == 10001
+    assert first_rec.url == "https://redmine.example.com/issues/10001"
+    assert first_rec.category == "ユーザーA"
+    assert first_rec.custom_fields_text is not None
+    assert "現象:" in first_rec.custom_fields_text
+    assert len(first_cfs) == 3
+    assert generated[10][0].subject.endswith("（事例11）")
 
     with pytest.raises(ValueError, match="count"):
         generate_dummy_records(0)
@@ -35,6 +40,8 @@ def test_seed_dummy_data_with_fake_vectors_is_idempotent(tmp_path: Path) -> None
         assert count_issues(conn) == 8
         records, matrix = load_all_issues(conn)
         assert len(records) == 8
+        assert all(r.category for r in records)
+        assert all(r.custom_fields_text for r in records)
         assert matrix.shape == (8, EMBEDDING_DIM)
         assert matrix.dtype == np.float32
         norms = np.linalg.norm(matrix, axis=1)

@@ -55,6 +55,8 @@ def _seed_sample_db(db_path: Path, encoder: _FakeApiEncoder) -> None:
                 description="VPN接続時にクライアント証明書エラーが発生する件の対応。",
                 url="https://redmine.example.com/issues/12345",
                 updated_on="2026-12-01T00:00:00Z",
+                category="ユーザーA株式会社",
+                custom_fields_text="現象: VPN接続エラー",
             ),
             encoder.encode_query("VPN"),
         ),
@@ -65,6 +67,7 @@ def _seed_sample_db(db_path: Path, encoder: _FakeApiEncoder) -> None:
                 description="大きなファイルを添付するとSMTPがタイムアウトする。",
                 url="https://redmine.example.com/issues/12346",
                 updated_on="2026-12-02T00:00:00Z",
+                category="ユーザーB",
             ),
             encoder.encode_query("メール"),
         ),
@@ -84,6 +87,10 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
         assert health.status_code == 200
         assert health.json() == {"status": "ok", "issues": 2}
 
+        cats = client.get("/categories")
+        assert cats.status_code == 200
+        assert cats.json() == {"categories": ["ユーザーA株式会社", "ユーザーB"]}
+
         search_res = client.post("/search", json={"query": "VPN接続エラー", "top_k": 1})
         assert search_res.status_code == 200
         body = search_res.json()
@@ -95,6 +102,7 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
             "url",
             "score",
             "updated_on",
+            "category",
             "snippet",
         }
         assert top_hit["issue_id"] == 12345
@@ -102,7 +110,22 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
         assert top_hit["url"] == "https://redmine.example.com/issues/12345"
         assert top_hit["score"] == pytest.approx(1.0, abs=1e-3)
         assert top_hit["updated_on"] == "2026-12-01T00:00:00Z"
-        assert "クライアント証明書エラー" in top_hit["snippet"]
+        assert top_hit["category"] == "ユーザーA株式会社"
+        assert "現象: VPN接続エラー" in top_hit["snippet"]
+
+        filtered_res = client.post(
+            "/search",
+            json={"query": "VPN接続エラー", "top_k": 5, "category": "ユーザーB"},
+        )
+        assert filtered_res.status_code == 200
+        assert [r["issue_id"] for r in filtered_res.json()["results"]] == [12346]
+
+        partial_res = client.post(
+            "/search",
+            json={"query": "VPN接続エラー", "top_k": 5, "category": "ユーザーA"},
+        )
+        assert partial_res.status_code == 200
+        assert [r["issue_id"] for r in partial_res.json()["results"]] == [12345]
 
         blank_res = client.post("/search", json={"query": "   ", "top_k": 5})
         assert blank_res.status_code == 422
@@ -111,6 +134,8 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
         assert ui_res.status_code == 200
         assert "text/html" in ui_res.headers["content-type"]
         assert "Redmine 類似チケット検索" in ui_res.text
+        assert "category-input" in ui_res.text
+        assert "category-options" in ui_res.text
 
 
 @pytest.mark.parametrize("remote_host", ["192.168.1.50", "testclient"])

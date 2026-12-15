@@ -210,3 +210,43 @@
 - 次の作業と担当：
   1. メンテナー：[docs/design.md](../design.md) セクション5の要確認事項（プライベートチケット扱い・レート制限・LANポート要件）を確認し、実 Redmine サーバーとの接続確認（`redmine-rag-sync`）を行う。
   2. メンテナー：HX90 実機（Windows 11）でベンチマーク実測および WinSW サービス・タスクスケジューラ配備を行う。
+
+## 20261215-sup8d3
+
+- 日時：2026-12-15 21:51 +09:00
+- 担当：メンテナー（人）、AI（設計調整・実装・テスト・検証）
+- テーマ：サポートプロジェクト絞り込み・カスタムフィールド埋め込み・カテゴリ検索UIの追加
+- 課題：support-custom-fields-category-filter
+- 確認した統合先のコミット：5edfa27（ローカル `main`、`origin/main` は `a9b0e63`）
+- 前提・参照：[20261215-e2e7c9](devlog-0001.md#20261215-e2e7c9)、[docs/design.md](../design.md)
+- 引継ぎ：サポートチケット向けの機能拡張（プロジェクト識別子による同期絞り込み、指定カスタムフィールド `現象,原因,対応` の先行埋め込み、カテゴリ一覧 `GET /categories` と部分一致絞り込みUI）を実装し、`pytest`（62件）・`ruff`・`mypy` 全通過および社内固有情報の非混入を確認済み（未コミット）。次は変更確認・コミット後、実 Redmine 環境への接続確認および HX90 実機配備へ進む。
+
+### [DECISION] サポートチケット対象化・カスタムフィールド順・カテゴリ絞り込み仕様
+
+- 承認者と根拠：メンテナー（2026-12-15 対話にて承認）
+- 適用範囲と反映先：
+  - 同期対象は環境変数 `REDMINE_PROJECT_ID`（Redmine プロジェクト識別子または数値ID、任意）でサポートプロジェクトへ絞り込めるようにする（実URL・実プロジェクト識別子はパブリックリポジトリに記載せず環境変数へ外出し）。
+  - 埋め込み対象と結合順を「件名 → カスタムフィールド（`REDMINE_CUSTOM_FIELDS`、既定 `現象,原因,対応`） → 説明」とし、長文説明でカスタム項目が切り落とされないようにする。
+  - SQLite `issues` テーブルに `category`・`custom_fields_text` 列を追加し（既存DBへの自動マイグレーション対応）、`GET /categories` と `POST /search`（`category` 部分一致）および `datalist` 入力補完UIを提供する。
+  - 反映先：[docs/design.md](../design.md)、[.env.example](../../.env.example)、[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、および実装モジュール一式。
+
+### [FACT] 実装内容と検証結果
+
+- 更新ファイル：
+  - ドキュメント・設定：[docs/design.md](../design.md)、[.env.example](../../.env.example)、[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+  - 実装：[src/redmine_rag/embedding.py](../../src/redmine_rag/embedding.py)、[src/redmine_rag/config.py](../../src/redmine_rag/config.py)、[src/redmine_rag/db.py](../../src/redmine_rag/db.py)、[src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)、[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)、[src/redmine_rag/search.py](../../src/redmine_rag/search.py)、[src/redmine_rag/api.py](../../src/redmine_rag/api.py)、[src/redmine_rag/static/index.html](../../src/redmine_rag/static/index.html)、[src/redmine_rag/seed.py](../../src/redmine_rag/seed.py)
+  - テスト：[tests/test_embedding.py](../../tests/test_embedding.py)、[tests/test_config.py](../../tests/test_config.py)、[tests/test_db.py](../../tests/test_db.py)、[tests/test_redmine.py](../../tests/test_redmine.py)、[tests/test_sync.py](../../tests/test_sync.py)、[tests/test_search.py](../../tests/test_search.py)、[tests/test_api.py](../../tests/test_api.py)、[tests/test_seed.py](../../tests/test_seed.py)
+- 実行済み検証（最終編集後に実施）：
+  - `uv run pytest -v`：`62 passed in 20.87s`（カスタムフィールド優先順序、DBマイグレーション、文字列 `project_id` と `custom_fields` パース、`GET /categories`、カテゴリ部分一致検索・UI要素、ダミーシードを含む全62件）。
+  - `uv run ruff check .`：`All checks passed!`（終了コード 0）。
+  - `uv run mypy src tests scripts`：`Success: no issues found in 22 source files`（終了コード 0）。
+  - 機密情報・`.env` 確認：`.env.example` のみ存在し、社内URL・実プロジェクト識別子・実APIキー・実ユーザー名の混入がないことを確認。
+- ブラウザ手動確認：メンテナーが新スキーマでのダミーデータ投入後、検索UIのカテゴリ入力補完・部分一致絞り込み・カテゴリバッジ・カスタムフィールド付きスニペット表示を手動確認し、OKであることを確認（2026-12-15）。
+
+### [OPEN] 実Redmine環境での動作確認とHX90配備
+
+- 確認済みの範囲：自動テスト62件・Linter・型チェック全通過。
+- 次の作業と担当：
+  1. メンテナー：変更内容を確認・コミットする。
+  2. メンテナー：実 Redmine 環境で `REDMINE_URL`・`REDMINE_API_KEY`・`REDMINE_PROJECT_ID` を環境変数に設定して `uv run redmine-rag-sync` を疎通し、`現象`/`原因`/`対応` の抽出とカテゴリ絞り込みを確認する（[docs/design.md](../design.md) セクション5の要確認事項確認を含む）。
+  3. メンテナー：HX90 実機でのベンチマーク実測と WinSW 配備を行う。

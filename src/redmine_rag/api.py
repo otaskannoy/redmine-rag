@@ -26,6 +26,7 @@ class SearchRequest(BaseModel):
 
     query: str = Field(..., min_length=1)
     top_k: int = Field(default=5, ge=1, le=50)
+    category: str | None = None
 
     @field_validator("query")
     @classmethod
@@ -34,6 +35,14 @@ class SearchRequest(BaseModel):
         if not stripped:
             raise ValueError("query must not be empty")
         return stripped
+
+    @field_validator("category")
+    @classmethod
+    def _normalize_category(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped if stripped else None
 
 
 class SearchResultItem(BaseModel):
@@ -44,6 +53,7 @@ class SearchResultItem(BaseModel):
     url: str
     score: float
     updated_on: str
+    category: str | None = None
     snippet: str
 
 
@@ -51,6 +61,12 @@ class SearchResponse(BaseModel):
     """Response payload for POST /search."""
 
     results: list[SearchResultItem]
+
+
+class CategoriesResponse(BaseModel):
+    """Response payload for GET /categories."""
+
+    categories: list[str]
 
 
 class HealthResponse(BaseModel):
@@ -105,7 +121,11 @@ def create_app(
     @application.post("/search", response_model=SearchResponse)
     def search_issues(payload: SearchRequest, request: Request) -> SearchResponse:
         engine = _get_engine(request)
-        hits = engine.search(payload.query, top_k=payload.top_k)
+        hits = engine.search(
+            payload.query,
+            top_k=payload.top_k,
+            category=payload.category,
+        )
         return SearchResponse(
             results=[
                 SearchResultItem(
@@ -114,11 +134,17 @@ def create_app(
                     url=hit.url,
                     score=hit.score,
                     updated_on=hit.updated_on,
+                    category=hit.category,
                     snippet=hit.snippet,
                 )
                 for hit in hits
             ]
         )
+
+    @application.get("/categories", response_model=CategoriesResponse)
+    def list_categories(request: Request) -> CategoriesResponse:
+        engine = _get_engine(request)
+        return CategoriesResponse(categories=list(engine.categories))
 
     @application.post("/admin/reload", response_model=ReloadResponse)
     def reload_index(request: Request) -> ReloadResponse:

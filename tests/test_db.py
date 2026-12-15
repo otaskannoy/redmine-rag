@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import sqlite3
 from pathlib import Path
 
 import numpy as np
@@ -85,6 +86,8 @@ def test_upsert_and_load_all_issues(tmp_path: Path) -> None:
             description="本文10",
             url="https://redmine.example.com/issues/10",
             updated_on="2026-12-01T00:00:00Z",
+            category="ユーザーA",
+            custom_fields_text="現象: 接続不可",
         )
         inserted = upsert_issues(conn, [(rec2, _unit_vec(2)), (rec1, _unit_vec(1))])
         assert inserted == 2
@@ -96,6 +99,8 @@ def test_upsert_and_load_all_issues(tmp_path: Path) -> None:
             description="更新後本文",
             url="https://redmine.example.com/issues/10",
             updated_on="2026-12-03T00:00:00Z",
+            category="ユーザーB",
+            custom_fields_text="現象: 復旧済み",
         )
         upsert_issues(conn, [(updated_rec1, _unit_vec(3))])
         assert count_issues(conn) == 2
@@ -103,7 +108,11 @@ def test_upsert_and_load_all_issues(tmp_path: Path) -> None:
         records, matrix = load_all_issues(conn)
         assert [r.id for r in records] == [10, 20]
         assert records[0].subject == "更新後10"
+        assert records[0].category == "ユーザーB"
+        assert records[0].custom_fields_text == "現象: 復旧済み"
         assert records[1].description is None
+        assert records[1].category is None
+        assert records[1].custom_fields_text is None
         assert matrix.shape == (2, EMBEDDING_DIM)
         assert matrix.dtype == np.float32
         assert matrix[0, 3] == pytest.approx(1.0)
@@ -141,3 +150,25 @@ def test_latest_updated_on_list_ids_and_delete_issues(tmp_path: Path) -> None:
         assert deleted == 2
         assert list_issue_ids(conn) == {2}
         assert count_issues(conn) == 1
+
+
+def test_init_db_migrates_legacy_schema(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy.db"
+    with contextlib.closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(
+            """
+            CREATE TABLE issues (
+                id INTEGER PRIMARY KEY,
+                subject TEXT NOT NULL,
+                description TEXT,
+                url TEXT NOT NULL,
+                updated_on TEXT NOT NULL,
+                vector BLOB NOT NULL
+            );
+            """
+        )
+
+    init_db(db_path)
+    with contextlib.closing(open_connection(db_path)) as conn:
+        cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(issues);").fetchall()}
+        assert {"category", "custom_fields_text"}.issubset(cols)

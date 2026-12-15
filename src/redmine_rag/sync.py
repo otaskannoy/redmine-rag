@@ -26,10 +26,13 @@ from redmine_rag.db import (
     upsert_issues,
 )
 from redmine_rag.embedding import (
+    DEFAULT_CUSTOM_FIELDS,
     DEFAULT_MAX_TEXT_LENGTH,
     RuriEncoder,
     TextEncoder,
     build_document_text,
+    format_custom_fields_text,
+    select_custom_fields,
 )
 from redmine_rag.redmine import RedmineAPIError, RedmineClient, RedmineIssue, parse_iso_datetime
 
@@ -96,7 +99,8 @@ def sync_issues(
     page_size: int = 100,
     embed_batch_size: int = 16,
     commit_chunk_size: int = 100,
-    project_id: int | None = None,
+    project_id: str | int | None = None,
+    custom_field_names: Sequence[str] = DEFAULT_CUSTOM_FIELDS,
     reload_url: str | None = None,
     allow_empty_prune: bool = False,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -133,9 +137,18 @@ def sync_issues(
             return 0
         if active_encoder is None:
             active_encoder = RuriEncoder()
-        texts = [
-            build_document_text(issue.subject, issue.description, max_text_length)
+        selected_list = [
+            select_custom_fields(issue.custom_fields, custom_field_names)
             for issue in chunk
+        ]
+        texts = [
+            build_document_text(
+                issue.subject,
+                issue.description,
+                max_text_length,
+                custom_fields=selected_cfs,
+            )
+            for issue, selected_cfs in zip(chunk, selected_list, strict=True)
         ]
         vectors = active_encoder.encode_documents(texts, batch_size=embed_batch_size)
         items = [
@@ -146,10 +159,12 @@ def sync_issues(
                     description=issue.description,
                     url=issue.url,
                     updated_on=issue.updated_on,
+                    category=issue.category,
+                    custom_fields_text=format_custom_fields_text(selected_cfs) or None,
                 ),
                 vectors[idx],
             )
-            for idx, issue in enumerate(chunk)
+            for idx, (issue, selected_cfs) in enumerate(zip(chunk, selected_list, strict=True))
         ]
         return upsert_issues(conn_obj, items)
 
@@ -259,9 +274,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--project-id",
-        type=int,
+        type=str,
         default=None,
-        help="対象を特定プロジェクトIDに絞る場合に指定（任意）",
+        help="対象プロジェクト（識別子またはID、未指定時は REDMINE_PROJECT_ID）",
+    )
+    parser.add_argument(
+        "--custom-fields",
+        type=str,
+        default=None,
+        help="埋め込むカスタムフィールド名のカンマ区切り（既定: REDMINE_CUSTOM_FIELDS）",
     )
     parser.add_argument(
         "--request-interval",
@@ -299,6 +320,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     cfg = load_sync_config()
     reload_url = None if args.no_reload else (args.reload_url or cfg.reload_url)
+    project_id = args.project_id if args.project_id is not None else cfg.project_id
+    if args.custom_fields is not None:
+        parsed_cf = tuple(part.strip() for part in args.custom_fields.split(",") if part.strip())
+        custom_field_names = parsed_cf if parsed_cf else cfg.custom_fields
+    else:
+        custom_field_names = cfg.custom_fields
 
     with RedmineClient(
         cfg.redmine_url,
@@ -317,7 +344,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             page_size=args.page_size,
             embed_batch_size=args.batch_size,
             commit_chunk_size=args.commit_chunk_size,
-            project_id=args.project_id,
+            project_id=project_id,
+            custom_field_names=custom_field_names,
             reload_url=reload_url,
             allow_empty_prune=args.allow_empty_prune,
         )

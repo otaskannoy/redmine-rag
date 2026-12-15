@@ -9,6 +9,8 @@ from redmine_rag.embedding import (
     QUERY_PREFIX,
     build_document_text,
     build_query_text,
+    format_custom_fields_text,
+    select_custom_fields,
 )
 
 
@@ -47,3 +49,32 @@ def test_build_query_text_strips_and_truncates_preserving_prefix() -> None:
 def test_build_query_text_rejects_non_positive_max_length(invalid_len: int) -> None:
     with pytest.raises(ValueError, match="max_text_length"):
         build_query_text("問い合わせ", max_text_length=invalid_len)
+
+
+def test_select_and_format_custom_fields_preserves_target_order() -> None:
+    raw = [
+        ("対応", "再起動した"),
+        ("対象外項目", "無視される"),
+        ("現象", "エラーが出る"),
+        ("原因", "   "),
+    ]
+    selected = select_custom_fields(raw, ("現象", "原因", "対応"))
+    assert selected == [("現象", "エラーが出る"), ("対応", "再起動した")]
+    assert format_custom_fields_text(selected) == "現象: エラーが出る\n対応: 再起動した"
+
+
+def test_build_document_text_orders_custom_fields_before_long_description() -> None:
+    custom_fields = [("現象", "画面が固まる"), ("原因", "メモリ不足"), ("対応", "再起動")]
+    long_desc = "詳細ログ" * 200
+    result = build_document_text(
+        "アプリ停止",
+        long_desc,
+        max_text_length=60,
+        custom_fields=custom_fields,
+    )
+    body = result.removeprefix(DOCUMENT_PREFIX)
+    assert len(body) == 60
+    expected_prefix = (
+        "アプリ停止\n現象: 画面が固まる\n原因: メモリ不足\n対応: 再起動\n詳細ログ"
+    )
+    assert body.startswith(expected_prefix)

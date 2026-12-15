@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from redmine_rag.embedding import DEFAULT_MAX_TEXT_LENGTH, MODEL_NAME
+from redmine_rag.embedding import DEFAULT_CUSTOM_FIELDS, DEFAULT_MAX_TEXT_LENGTH, MODEL_NAME
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class SyncConfig:
     db_path: Path
     max_text_length: int
     reload_url: str
+    project_id: str | None = None
+    custom_fields: tuple[str, ...] = DEFAULT_CUSTOM_FIELDS
     model_name: str = MODEL_NAME
     device: str = "cpu"
 
@@ -90,6 +92,18 @@ def load_sync_config() -> SyncConfig:
         raise ValueError("REDMINE_URL must start with http:// or https://")
 
     redmine_api_key = _require_non_empty_env("REDMINE_API_KEY")
+    raw_project_id = os.environ.get("REDMINE_PROJECT_ID")
+    project_id = raw_project_id.strip() if raw_project_id and raw_project_id.strip() else None
+
+    raw_custom_fields = os.environ.get("REDMINE_CUSTOM_FIELDS")
+    if raw_custom_fields and raw_custom_fields.strip():
+        parsed_fields = tuple(
+            part.strip() for part in raw_custom_fields.split(",") if part.strip()
+        )
+        custom_fields = parsed_fields if parsed_fields else DEFAULT_CUSTOM_FIELDS
+    else:
+        custom_fields = DEFAULT_CUSTOM_FIELDS
+
     reload_url = f"http://127.0.0.1:{app_cfg.port}/admin/reload"
 
     return SyncConfig(
@@ -98,6 +112,8 @@ def load_sync_config() -> SyncConfig:
         db_path=app_cfg.db_path,
         max_text_length=app_cfg.max_text_length,
         reload_url=reload_url,
+        project_id=project_id,
+        custom_fields=custom_fields,
         model_name=app_cfg.model_name,
         device=app_cfg.device,
     )

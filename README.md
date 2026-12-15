@@ -27,6 +27,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
    ```
 2. [.env.example](.env.example) を参考に、必要な環境変数をプロセス環境変数として設定する（アプリ本体は `.env` ファイルを読み込みません）
    - 同期バッチに必須: `REDMINE_URL`、`REDMINE_API_KEY`
+   - 同期バッチの任意設定: `REDMINE_PROJECT_ID`（対象プロジェクトの識別子またはID）、`REDMINE_CUSTOM_FIELDS`（埋め込み対象カスタムフィールド、既定 `現象,原因,対応`）
    - 共通・任意（既定値あり）: `DB_PATH`（`./data/redmine_rag.db`）、`MAX_TEXT_LENGTH`（`4000`）、`HOST`（`0.0.0.0`）、`PORT`（`8000`）
 3. インデックスを作成する（初回のみ `cl-nagoya/ruri-v3-310m` 約1.2GBが Hugging Face Hub から自動ダウンロードされます）
    - Redmine から初回全件同期する場合:

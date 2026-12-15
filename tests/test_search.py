@@ -46,6 +46,10 @@ def test_make_snippet_normalizes_whitespace_and_truncates() -> None:
     assert make_snippet(None) == ""
     assert make_snippet("   \n\t ") == ""
     assert make_snippet("  行1\n\t  行2  ") == "行1 行2"
+    assert (
+        make_snippet("補足説明", custom_fields_text="現象: エラー\n対応: 再起動")
+        == "現象: エラー 対応: 再起動 補足説明"
+    )
     assert make_snippet("あいうえおかきくけこ", max_length=6) == "あいうえお…"
     assert make_snippet("あいう", max_length=1) == "…"
 
@@ -68,6 +72,7 @@ def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
         description="VPNに接続できない場合の対処手順。\n証明書の再発行を行う。",
         url="https://redmine.example.com/issues/1",
         updated_on="2026-12-01T00:00:00Z",
+        category="株式会社アルファ",
     )
     rec_share = IssueRecord(
         id=2,
@@ -75,28 +80,43 @@ def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
         description="共有フォルダが開けない。",
         url="https://redmine.example.com/issues/2",
         updated_on="2026-12-02T00:00:00Z",
+        category="ベータ株式会社",
+    )
+    rec_vpn2 = IssueRecord(
+        id=4,
+        subject="VPN接続断",
+        description="VPNが切断される。",
+        url="https://redmine.example.com/issues/4",
+        updated_on="2026-12-04T00:00:00Z",
+        category="アルファ支店",
     )
     vec_vpn = encoder.encode_query("VPN")
     vec_share = encoder.encode_query("共有フォルダ")
 
     with contextlib.closing(open_connection(db_path)) as conn:
-        upsert_issues(conn, [(rec_vpn, vec_vpn), (rec_share, vec_share)])
+        upsert_issues(conn, [(rec_vpn, vec_vpn), (rec_share, vec_share), (rec_vpn2, vec_vpn)])
 
     # Before reload, snapshot still has 0 items
     assert engine.issue_count == 0
+    assert engine.categories == ()
 
-    assert engine.reload() == 2
-    assert engine.issue_count == 2
+    assert engine.reload() == 3
+    assert engine.issue_count == 3
+    assert engine.categories == ("アルファ支店", "ベータ株式会社", "株式会社アルファ")
 
-    hits = engine.search("VPNにつながらない", top_k=2)
-    assert len(hits) == 2
-    assert hits[0].issue_id == 1
+    hits = engine.search("VPNにつながらない", top_k=3)
+    assert len(hits) == 3
+    assert hits[0].issue_id in {1, 4}
     assert hits[0].score == pytest.approx(1.0)
-    assert hits[0].snippet == "VPNに接続できない場合の対処手順。 …"
-    assert len(hits[0].snippet) == 20
-    assert hits[1].issue_id == 2
-    assert hits[1].score == pytest.approx(0.0)
+    assert hits[0].category in {"株式会社アルファ", "アルファ支店"}
+    assert hits[2].issue_id == 2
+    assert hits[2].score == pytest.approx(0.0)
     assert engine.search("   ") == []
+
+    # Partial match category filter
+    filtered_hits = engine.search("VPNにつながらない", top_k=5, category="アルファ")
+    assert {h.issue_id for h in filtered_hits} == {1, 4}
+    assert engine.search("VPN", top_k=5, category="存在しないカテゴリ") == []
 
     # Insert another record and reload
     rec_other = IssueRecord(
@@ -105,11 +125,12 @@ def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
         description=None,
         url="https://redmine.example.com/issues/3",
         updated_on="2026-12-03T00:00:00Z",
+        category=None,
     )
     init_db(db_path)
     with contextlib.closing(open_connection(db_path)) as conn:
         upsert_issues(conn, [(rec_other, encoder.encode_query("other"))])
-    assert engine.reload() == 3
+    assert engine.reload() == 4
     assert len(engine.search("VPN", top_k=1)) == 1
 
     with pytest.raises(ValueError, match="top_k"):

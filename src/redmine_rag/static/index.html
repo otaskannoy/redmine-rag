@@ -86,14 +86,28 @@
       font-size: 0.9rem;
       color: var(--muted);
     }
-    select, button {
+    select, button, input[type="search"] {
       font: inherit;
       border-radius: 6px;
     }
-    select {
+    select, input[type="search"] {
       padding: 6px 10px;
       border: 1px solid var(--border);
       background: var(--surface);
+    }
+    input[type="search"] {
+      min-width: 240px;
+    }
+    .category-tag {
+      display: inline-block;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 1px 8px;
+      font-size: 0.78rem;
+      margin-right: 8px;
+      vertical-align: middle;
     }
     button {
       padding: 8px 20px;
@@ -177,6 +191,15 @@
         ></textarea>
         <div class="controls">
           <div class="controls-left">
+            <label for="category-input" style="margin: 0; font-weight: normal;">カテゴリ:</label>
+            <input
+              id="category-input"
+              name="category"
+              type="search"
+              list="category-options"
+              placeholder="すべて（選択・部分一致）"
+            >
+            <datalist id="category-options"></datalist>
             <label for="topk-select" style="margin: 0; font-weight: normal;">表示件数:</label>
             <select id="topk-select" name="top_k">
               <option value="5" selected>5件</option>
@@ -199,6 +222,8 @@
     const healthBadge = document.getElementById("health-badge");
     const searchForm = document.getElementById("search-form");
     const queryInput = document.getElementById("query-input");
+    const categoryInput = document.getElementById("category-input");
+    const categoryOptions = document.getElementById("category-options");
     const topKSelect = document.getElementById("topk-select");
     const submitBtn = document.getElementById("submit-btn");
     const statusText = document.getElementById("status-text");
@@ -224,6 +249,25 @@
         healthBadge.textContent = "登録チケット: " + data.issues + " 件";
       } catch {
         healthBadge.textContent = "インデックス状態: 取得失敗";
+      }
+    }
+
+    async function refreshCategories() {
+      try {
+        const res = await fetch("/categories");
+        if (!res.ok) {
+          return;
+        }
+        const data = await res.json();
+        clearNode(categoryOptions);
+        const list = Array.isArray(data.categories) ? data.categories : [];
+        for (const name of list) {
+          const opt = document.createElement("option");
+          opt.value = name;
+          categoryOptions.appendChild(opt);
+        }
+      } catch {
+        // カテゴリ候補取得失敗時は手入力の絞り込みにフォールバックする
       }
     }
 
@@ -268,8 +312,16 @@
 
         const meta = document.createElement("span");
         meta.className = "result-meta";
-        meta.textContent =
-          "類似度: " + Number(item.score).toFixed(3) + " / 更新: " + item.updated_on;
+        if (item.category) {
+          const tag = document.createElement("span");
+          tag.className = "category-tag";
+          tag.textContent = item.category;
+          meta.appendChild(tag);
+        }
+        const metaText = document.createTextNode(
+          "類似度: " + Number(item.score).toFixed(3) + " / 更新: " + item.updated_on
+        );
+        meta.appendChild(metaText);
         header.appendChild(meta);
         article.appendChild(header);
 
@@ -304,6 +356,7 @@
           body: JSON.stringify({
             query: query,
             top_k: Number(topKSelect.value),
+            category: categoryInput.value.trim() || null,
           }),
         });
         if (!res.ok) {
@@ -334,6 +387,7 @@
     });
 
     void refreshHealth();
+    void refreshCategories();
   </script>
 </body>
 </html>

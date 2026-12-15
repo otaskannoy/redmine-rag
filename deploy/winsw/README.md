@@ -32,6 +32,8 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
 - 環境変数（タスク実行ユーザーの環境変数またはラッパースクリプト外部で設定し、リポジトリへコミットしないこと）:
   - `REDMINE_URL`
   - `REDMINE_API_KEY`
+  - `REDMINE_PROJECT_ID`（対象プロジェクトの識別子またはID・任意）
+  - `REDMINE_CUSTOM_FIELDS`（既定 `現象,原因,対応`）
   - `DB_PATH`（WinSW と同じパスを指定）
   - `MAX_TEXT_LENGTH`（既定 `4000`）
   - `PORT`（既定 `8000`、`POST http://127.0.0.1:<PORT>/admin/reload` の宛先決定に使用）

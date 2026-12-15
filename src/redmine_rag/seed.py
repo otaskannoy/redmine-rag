@@ -21,58 +21,81 @@ from redmine_rag.embedding import (
     RuriEncoder,
     TextEncoder,
     build_document_text,
+    format_custom_fields_text,
 )
 
-_DUMMY_TICKET_TEMPLATES: tuple[tuple[str, str], ...] = (
+_DUMMY_CATEGORIES: tuple[str, ...] = ("ユーザーA", "ユーザーB", "ユーザーC", "ユーザーD")
+
+_DUMMY_TICKET_TEMPLATES: tuple[tuple[str, str, str, str, str], ...] = (
     (
         "VPN接続時にクライアント証明書エラーが発生する",
-        "社外からVPNへ接続しようとするとクライアント証明書の検証エラーで接続できない。"
-        "Windows資格情報ストアの古い証明書を削除し、新しい証明書を再インポートして解消した。",
+        "社外からのVPN接続時に証明書検証エラーで切断される",
+        "端末側の旧クライアント証明書が期限切れだった",
+        "旧証明書を削除し新規証明書を再インポートして復旧",
+        "Windows資格情報ストアの確認手順を案内した。",
     ),
     (
         "共有フォルダへのアクセス権が異動後に反映されない",
-        "部署異動後にファイルサーバーの共有フォルダを開くとアクセス拒否エラーが表示される。"
-        "セキュリティグループ変更後、PCを一度サインアウトしてから再サインインすることで反映された。",
+        "異動後の部署共有フォルダを開くとアクセス拒否になる",
+        "セキュリティグループ変更後のトークン未更新",
+        "PCを一度サインアウト後に再サインインして反映",
+        "権限反映までの確認手順を共有した。",
     ),
     (
         "大容量ファイルを添付するとメール送信がタイムアウトする",
-        "10MB以上のPDFを添付してメール送信するとSMTPサーバーとの接続がタイムアウトする。"
-        "ファイル共有リンクでの送付手順を案内し、メールクライアントのタイムアウト設定も見直した。",
+        "10MB以上のPDF添付メールが送信時にタイムアウトする",
+        "SMTPゲートウェイの送信サイズ上限と接続タイムアウト",
+        "共有リンクでのファイル送付手順を案内",
+        "メールクライアントのタイムアウト設定も見直した。",
     ),
     (
         "業務Webアプリで入力中にセッション切れが起きる",
-        "申請フォームの入力を数分中断するとセッションタイムアウトでログイン画面に戻される。"
-        "ブラウザのCookieブロック設定を解除し、社内ドメインを例外登録して改善した。",
+        "申請フォームの入力中にログイン画面へ戻される",
+        "ブラウザのサードパーティCookieブロック設定",
+        "社内ドメインをCookie例外登録して改善",
+        "発生ブラウザのバージョン確認を行った。",
     ),
     (
         "複合機のスキャンデータ保存がSMBエラーで失敗する",
-        "複合機からスキャンPDFを共有フォルダへ送信すると通信エラーになる。"
-        "スキャン専用アカウントのパスワード期限切れを更新し、宛先ホスト名の指定を修正した。",
+        "複合機からスキャンPDFの共有フォルダ転送に失敗する",
+        "専用サービスアカウントのパスワード期限切れ",
+        "パスワード更新と宛先ホスト名指定を修正して復旧",
+        "テストスキャンで保存成功を確認した。",
     ),
     (
         "社内Wi-Fiに接続しても社内ポータルだけ開けない",
-        "無線LANには接続できているがブラウザで社内サイトへアクセスすると名前解決に失敗する。"
-        "IPv4のDNSサーバー設定が手動値のままになっていたため自動取得へ戻して復旧した。",
+        "無線LAN接続後に社内サイトのみ名前解決に失敗する",
+        "IPv4のDNSサーバー設定が手動固定値のままだった",
+        "DNSサーバー設定を自動取得へ戻して復旧",
+        "疎通確認とキャッシュクリアを実施した。",
     ),
     (
         "印刷ジョブがスプール状態で止まり出力されない",
-        "プリンターへ印刷を実行してもキューに滞留したまま印刷が始まらない。"
-        "Print Spoolerサービスを再起動し、滞留していた破損ジョブを削除して再開した。",
+        "印刷実行後もキューに滞留したまま印刷が始まらない",
+        "スプーラー内の破損ジョブによる処理停止",
+        "Print Spooler再起動と破損ジョブ削除で再開",
+        "複数台での再現がないことを確認した。",
     ),
     (
         "二要素認証アプリを機種変更後に再登録したい",
-        "スマートフォン変更によりワンタイムパスワードが表示できなくなった。"
-        "本人確認のうえ認証情報をリセットし、新しい端末でQRコードを再スキャンしてもらった。",
+        "機種変更後にワンタイムパスワードが表示できなくなった",
+        "旧端末にのみ認証シードが紐付いていたため",
+        "本人確認後に認証情報をリセットしQRを再登録",
+        "新しい端末でのログイン成功を確認した。",
     ),
     (
         "Excelファイルを共有ドライブから開くと読み取り専用になる",
-        "誰も開いていないはずのExcelブックが常に読み取り専用で開いてしまう。"
-        "エクスプローラーのプレビューウィンドウがファイルをロックしていたため無効化して解消。",
+        "他ユーザーが未編集でもExcelが常に読み取り専用で開く",
+        "エクスプローラーのプレビューウィンドウによるロック",
+        "プレビューウィンドウを無効化して解消",
+        "対象フォルダでの同時編集テストを実施した。",
     ),
     (
         "新入社員向けアカウントの作成と初期パスワード通知",
-        "来週入社予定の社員向けにRedmineおよび社内メールアカウントを新規発行したい。"
-        "申請書の承認を確認後、アカウントを作成し別経路で初期パスワードを通知した。",
+        "新入社員向けの各種アカウント新規発行依頼",
+        "入社前申請に基づく初期セットアップ作業",
+        "アカウント作成後に別経路で初期パスワードを通知",
+        "初回ログイン時のパスワード変更を依頼した。",
     ),
 )
 
@@ -114,29 +137,34 @@ def generate_dummy_records(
     count: int,
     *,
     base_url: str = "https://redmine.example.com",
-) -> list[IssueRecord]:
-    """Generate deterministic synthetic IssueRecord instances."""
+) -> list[tuple[IssueRecord, tuple[tuple[str, str], ...]]]:
+    """Generate deterministic synthetic IssueRecord and custom field tuples."""
     if count <= 0:
         raise ValueError(f"count must be positive, got {count}")
 
     cleaned_base = base_url.rstrip("/")
     start_dt = datetime(2026, 11, 1, 9, 0, 0, tzinfo=UTC)
-    records: list[IssueRecord] = []
+    generated: list[tuple[IssueRecord, tuple[tuple[str, str], ...]]] = []
     for idx in range(count):
-        base_subject, base_desc = _DUMMY_TICKET_TEMPLATES[idx % len(_DUMMY_TICKET_TEMPLATES)]
+        base_subject, phenomenon, cause, action, base_desc = _DUMMY_TICKET_TEMPLATES[
+            idx % len(_DUMMY_TICKET_TEMPLATES)
+        ]
+        custom_fields = (("現象", phenomenon), ("原因", cause), ("対応", action))
         issue_id = 10001 + idx
         suffix = f"（事例{idx + 1}）" if idx >= len(_DUMMY_TICKET_TEMPLATES) else ""
         updated_on = (start_dt + timedelta(days=idx)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        records.append(
-            IssueRecord(
-                id=issue_id,
-                subject=f"{base_subject}{suffix}",
-                description=base_desc,
-                url=f"{cleaned_base}/issues/{issue_id}",
-                updated_on=updated_on,
-            )
+        category = _DUMMY_CATEGORIES[idx % len(_DUMMY_CATEGORIES)]
+        record = IssueRecord(
+            id=issue_id,
+            subject=f"{base_subject}{suffix}",
+            description=base_desc,
+            url=f"{cleaned_base}/issues/{issue_id}",
+            updated_on=updated_on,
+            category=category,
+            custom_fields_text=format_custom_fields_text(custom_fields),
         )
-    return records
+        generated.append((record, custom_fields))
+    return generated
 
 
 def seed_dummy_data(
@@ -156,10 +184,15 @@ def seed_dummy_data(
     if batch_size <= 0:
         raise ValueError(f"batch_size must be positive, got {batch_size}")
 
-    records = generate_dummy_records(count, base_url=base_url)
+    generated = generate_dummy_records(count, base_url=base_url)
     texts = [
-        build_document_text(record.subject, record.description, max_text_length)
-        for record in records
+        build_document_text(
+            record.subject,
+            record.description,
+            max_text_length,
+            custom_fields=custom_fields,
+        )
+        for record, custom_fields in generated
     ]
 
     active_encoder: TextEncoder
@@ -171,7 +204,7 @@ def seed_dummy_data(
         active_encoder = RuriEncoder()
 
     vectors = active_encoder.encode_documents(texts, batch_size=batch_size)
-    items = [(record, vectors[idx]) for idx, record in enumerate(records)]
+    items = [(record, vectors[idx]) for idx, (record, _) in enumerate(generated)]
 
     init_db(db_path)
     with contextlib.closing(open_connection(db_path)) as conn:

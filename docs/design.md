@@ -3,7 +3,7 @@
 ## 1. 目的とスコープ
 
 - 目的: 問い合わせ文に近い過去の社内Redmineチケットを埋め込みベクトル検索し、関連性の高い上位5件を返す。
-- 対象チケット: 更新日が5年以内（約11,000件）。初期フェーズは「件名＋説明」のみ対象とし、コメント（journals）は対象外。
+- 対象チケット: 対象サポートプロジェクトのチケット（更新日が5年以内、約11,000件）。「件名＋カスタムフィールド（現象・原因・対応）＋説明」を対象とし、コメント（journals）は対象外。検索UIではカテゴリ（ユーザー名等）による絞り込みに対応する。
 - 公開範囲: 社内LAN限定（外部公開・トンネル接続は当面行わない）。
 
 ## 2. 技術スタック・実行環境
@@ -30,17 +30,20 @@
 
 ### 3.2 Redmine 同期・差分更新バッチ
 
-- 初回／全件取得: GET /issues.json に `status_id=*`、`limit=100`、`sort=id:asc` を指定し、ページネーション中のoffsetズレを防止する。
-- 日次差分更新: 前回最終更新日時から数分のマージンを引いた時刻を `updated_on` に指定して取得し、SQLiteへ UPSERT する。
+- 初回／全件取得: GET /issues.json に `status_id=*`、`limit=100`、`sort=id:asc`（対象プロジェクト指定時は `project_id` に文字列識別子または数値ID）を指定し、ページネーション中のoffsetズレを防止する。
+- 日次差分更新: 前回最終更新日時から数分のマージンを引いた時刻を `updated_on` に指定して取得し、SQLiteへ UPSERT する（`category`・指定カスタムフィールド文字列も保持）。
 - 定期整合性チェック: 定期的に全チケットID一覧を取得し、DB側と照合して削除済み・権限変更されたチケットを除外する。
-- 長文チケットの扱い: ruri-v3-310mは最大8,192トークン対応だが、スタックトレースやログが大量に貼られたチケットはCPU推論が極端に遅くなるため、埋め込み前に「件名＋説明の先頭N文字（2,000〜4,000文字）」で切り捨てる上限を設け、バッチ時間を安定させる。
+- 長文チケットと埋め込み順の扱い: ruri-v3-310mは最大8,192トークン対応だが、スタックトレースやログが大量に貼られたチケットはCPU推論が極端に遅くなるため、埋め込み前に先頭N文字（既定 4,000文字）で切り捨てる上限を設け、バッチ時間を安定させる。長文説明でカスタム項目が切り落とされないよう、「件名 → 指定カスタムフィールド（現象・原因・対応） → 説明」の順で結合する。
 - 定期バッチの実行方式: WindowsタスクスケジューラからPythonバッチを起動し、完了後に POST /admin/reload を叩く構成とする（API常駐はWinSW）。
 
 ### 3.3 API・UI設計
 
 - フレームワーク: FastAPI（UIは素のHTML/JS 1ページを StaticFiles で同一オリジン配信）。
 - 検索エンドポイント: POST /search
-  - 将来のGoogle Chat連携を見据え、レスポンスにはタイトル・URLだけでなく issue_id、score、updated_on、本文先頭スニペット を含める。
+  - 将来のGoogle Chat連携を見据え、レスポンスにはタイトル・URLだけでなく issue_id、score、updated_on、category、本文先頭スニペット を含める。
+  - `category` 指定時は部分一致で対象を絞り込んでからコサイン類似度検索する。
+- カテゴリ一覧エンドポイント: GET /categories
+  - DBに保存されているユニークなカテゴリ一覧を返し、UIの入力補完（datalist）に利用する。
 
 ## 4. リポジトリ・セキュリティ運用
 
@@ -76,6 +79,8 @@
 
 - `REDMINE_URL`: RedmineのベースURL
 - `REDMINE_API_KEY`: Redmine REST APIキー
+- `REDMINE_PROJECT_ID`: 取得対象プロジェクトの識別子またはID（任意。未指定時はAPIキーで見える全プロジェクト）
+- `REDMINE_CUSTOM_FIELDS`: 埋め込みに含めるカスタムフィールド名のカンマ区切り（既定 `現象,原因,対応`）
 - `DB_PATH`: SQLiteファイルのパス
 - `MAX_TEXT_LENGTH`: 埋め込み対象テキストの最大文字数（既定 4000）
 - `HOST` / `PORT`: APIサーバーの待ち受け（既定 0.0.0.0 / 8000）
@@ -91,6 +96,8 @@ CREATE TABLE IF NOT EXISTS issues (
     description TEXT,
     url TEXT NOT NULL,
     updated_on TEXT NOT NULL,
+    category TEXT,
+    custom_fields_text TEXT,
     vector BLOB NOT NULL
 );
 ```
@@ -105,7 +112,7 @@ POST /search
 リクエスト:
 
 ```json
-{"query": "問い合わせ文", "top_k": 5}
+{"query": "問い合わせ文", "top_k": 5, "category": "絞り込みカテゴリ（部分一致・任意）"}
 ```
 
 レスポンス:
@@ -119,11 +126,16 @@ POST /search
       "url": "https://example.com/issues/12345",
       "score": 0.823,
       "updated_on": "2026-12-01T00:00:00Z",
+      "category": "カテゴリ名",
       "snippet": "本文先頭のスニペット"
     }
   ]
 }
 ```
+
+GET /categories
+
+- `{"categories": ["カテゴリA", "カテゴリB"]}` を返す
 
 POST /admin/reload
 

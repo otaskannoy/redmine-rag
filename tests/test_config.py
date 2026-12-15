@@ -57,14 +57,33 @@ def test_load_app_config_rejects_invalid_max_text_length(
 def test_load_sync_config_valid_and_trimmed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("REDMINE_URL", "https://redmine.example.com/")
     monkeypatch.setenv("REDMINE_API_KEY", "dummy-api-key")
+    monkeypatch.setenv("REDMINE_PROJECT_ID", " support-project ")
+    monkeypatch.setenv("REDMINE_CUSTOM_FIELDS", "現象, 原因, 対応, ")
     monkeypatch.setenv("PORT", "8080")
     monkeypatch.setenv("DB_PATH", "/tmp/sync.db")
 
     cfg = load_sync_config()
     assert cfg.redmine_url == "https://redmine.example.com"
     assert cfg.redmine_api_key == "dummy-api-key"
+    assert cfg.project_id == "support-project"
+    assert cfg.custom_fields == ("現象", "原因", "対応")
     assert cfg.reload_url == "http://127.0.0.1:8080/admin/reload"
     assert cfg.db_path == Path("/tmp/sync.db")
+
+
+def test_load_sync_config_optional_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDMINE_URL", "https://redmine.example.com")
+    monkeypatch.setenv("REDMINE_API_KEY", "dummy-api-key")
+    monkeypatch.delenv("REDMINE_PROJECT_ID", raising=False)
+    monkeypatch.delenv("REDMINE_CUSTOM_FIELDS", raising=False)
+
+    cfg = load_sync_config()
+    assert cfg.project_id is None
+    assert cfg.custom_fields == ("現象", "原因", "対応")
+
+    monkeypatch.setenv("REDMINE_CUSTOM_FIELDS", "現象,原因")
+    cfg_custom = load_sync_config()
+    assert cfg_custom.custom_fields == ("現象", "原因")
 
 
 def test_load_sync_config_validation(monkeypatch: pytest.MonkeyPatch) -> None:

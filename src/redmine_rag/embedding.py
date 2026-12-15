@@ -14,6 +14,7 @@ EMBEDDING_DIM = 768
 DOCUMENT_PREFIX = "検索文書: "
 QUERY_PREFIX = "検索クエリ: "
 DEFAULT_MAX_TEXT_LENGTH = 4000
+DEFAULT_CUSTOM_FIELDS: tuple[str, ...] = ("現象", "原因", "対応")
 
 
 def _validate_max_text_length(max_text_length: int) -> None:
@@ -21,14 +22,48 @@ def _validate_max_text_length(max_text_length: int) -> None:
         raise ValueError(f"max_text_length must be positive, got {max_text_length}")
 
 
+def select_custom_fields(
+    raw_fields: Sequence[tuple[str, str]],
+    target_names: Sequence[str] = DEFAULT_CUSTOM_FIELDS,
+) -> list[tuple[str, str]]:
+    """Select non-empty custom fields ordered by target_names."""
+    normalized_targets = [name.strip() for name in target_names if name.strip()]
+    if not normalized_targets:
+        return []
+
+    selected: list[tuple[str, str]] = []
+    for target in normalized_targets:
+        for field_name, field_value in raw_fields:
+            if field_name.strip() == target and field_value.strip():
+                selected.append((target, field_value.strip()))
+    return selected
+
+
+def format_custom_fields_text(fields: Sequence[tuple[str, str]]) -> str:
+    """Format (name, value) pairs into 'name: value' lines."""
+    lines = [
+        f"{name.strip()}: {value.strip()}"
+        for name, value in fields
+        if name.strip() and value.strip()
+    ]
+    return "\n".join(lines)
+
+
 def build_document_text(
     subject: str,
     description: str | None,
     max_text_length: int = DEFAULT_MAX_TEXT_LENGTH,
+    *,
+    custom_fields: Sequence[tuple[str, str]] = (),
 ) -> str:
-    """Format and truncate a Redmine ticket for document embedding."""
+    """Format and truncate a Redmine ticket (subject, custom fields, description)."""
     _validate_max_text_length(max_text_length)
-    parts = [part for part in (subject.strip(), (description or "").strip()) if part]
+    cf_text = format_custom_fields_text(custom_fields)
+    parts = [
+        part
+        for part in (subject.strip(), cf_text, (description or "").strip())
+        if part
+    ]
     combined = "\n".join(parts)
     return f"{DOCUMENT_PREFIX}{combined[:max_text_length]}"
 

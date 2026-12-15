@@ -42,6 +42,12 @@ def test_iter_issues_paginates_with_expected_params_and_interval() -> None:
                             "description": "本文10",
                             "updated_on": "2026-12-01T00:00:00Z",
                             "project": {"id": 7},
+                            "category": {"id": 3, "name": "ユーザーA"},
+                            "custom_fields": [
+                                {"id": 1, "name": "現象", "value": "エラー表示"},
+                                {"id": 2, "name": "タグ", "value": ["A", "B"]},
+                                {"id": 3, "name": "原因", "value": None},
+                            ],
                         },
                         {
                             "id": 20,
@@ -81,12 +87,17 @@ def test_iter_issues_paginates_with_expected_params_and_interval() -> None:
         transport=transport,
         sleep_fn=sleeps.append,
     ) as client:
-        issues = list(client.iter_issues(updated_since=since, page_size=2, project_id=7))
+        issues = list(
+            client.iter_issues(updated_since=since, page_size=2, project_id="support-project")
+        )
 
     assert [issue.id for issue in issues] == [10, 20, 30]
     assert issues[0].url == "https://redmine.example.com/issues/10"
     assert issues[0].project_id == 7
+    assert issues[0].category == "ユーザーA"
+    assert issues[0].custom_fields == (("現象", "エラー表示"), ("タグ", "A, B"))
     assert issues[1].description is None
+    assert issues[1].category is None
     assert sleeps == [0.25]
 
     assert len(requests_seen) == 2
@@ -96,7 +107,7 @@ def test_iter_issues_paginates_with_expected_params_and_interval() -> None:
         assert req.url.params["limit"] == "2"
         assert req.url.params["sort"] == "id:asc"
         assert req.url.params["updated_on"] == ">=2026-12-01T00:00:00Z"
-        assert req.url.params["project_id"] == "7"
+        assert req.url.params["project_id"] == "support-project"
 
 
 def test_client_retries_on_429_and_503() -> None:

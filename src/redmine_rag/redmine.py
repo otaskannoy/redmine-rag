@@ -25,6 +25,42 @@ class RedmineIssue:
     updated_on: str
     url: str
     project_id: int | None = None
+    category: str | None = None
+    custom_fields: tuple[tuple[str, str], ...] = ()
+
+
+def _parse_category(raw_category: Any) -> str | None:
+    if isinstance(raw_category, dict):
+        name = raw_category.get("name")
+        if name is not None and str(name).strip():
+            return str(name).strip()
+    return None
+
+
+def _stringify_custom_field_value(raw_value: Any) -> str:
+    if raw_value is None:
+        return ""
+    if isinstance(raw_value, list):
+        parts = [str(item).strip() for item in raw_value if item is not None and str(item).strip()]
+        return ", ".join(parts)
+    return str(raw_value).strip()
+
+
+def _parse_custom_fields(raw_fields: Any) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw_fields, list):
+        return ()
+    parsed: list[tuple[str, str]] = []
+    for entry in raw_fields:
+        if not isinstance(entry, dict):
+            continue
+        raw_name = entry.get("name")
+        if raw_name is None:
+            continue
+        name = str(raw_name).strip()
+        value = _stringify_custom_field_value(entry.get("value"))
+        if name and value:
+            parsed.append((name, value))
+    return tuple(parsed)
 
 
 def parse_iso_datetime(value: str) -> datetime:
@@ -150,11 +186,13 @@ class RedmineClient:
         *,
         updated_since: datetime | None = None,
         page_size: int = 100,
-        project_id: int | None = None,
+        project_id: str | int | None = None,
     ) -> Iterator[RedmineIssue]:
         """Iterate over Redmine issues sorted by id:asc to prevent pagination drift."""
         if page_size <= 0 or page_size > 100:
             raise ValueError(f"page_size must be between 1 and 100, got {page_size}")
+
+        cleaned_project = str(project_id).strip() if project_id is not None else ""
 
         offset = 0
         page_index = 0
@@ -170,8 +208,8 @@ class RedmineClient:
             }
             if updated_since is not None:
                 params["updated_on"] = format_redmine_since(updated_since)
-            if project_id is not None:
-                params["project_id"] = project_id
+            if cleaned_project:
+                params["project_id"] = cleaned_project
 
             payload = self._get_json("/issues.json", params)
             raw_issues = payload.get("issues")
@@ -200,6 +238,8 @@ class RedmineClient:
                     updated_on=str(raw_item.get("updated_on", "")),
                     url=f"{self.base_url}/issues/{issue_id}",
                     project_id=parsed_project_id,
+                    category=_parse_category(raw_item.get("category")),
+                    custom_fields=_parse_custom_fields(raw_item.get("custom_fields")),
                 )
 
             offset += len(raw_issues)
@@ -215,7 +255,7 @@ class RedmineClient:
         *,
         updated_since: datetime | None = None,
         page_size: int = 100,
-        project_id: int | None = None,
+        project_id: str | int | None = None,
     ) -> set[int]:
         """Collect all issue IDs visible to the configured API key."""
         return {

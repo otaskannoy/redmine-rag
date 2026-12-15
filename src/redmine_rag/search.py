@@ -21,10 +21,11 @@ from redmine_rag.embedding import (
 
 @dataclass(frozen=True)
 class IndexSnapshot:
-    """Immutable snapshot of issues and their L2-normalized embedding matrix."""
+    """Immutable snapshot of issues, normalized vectors, and unique categories."""
 
     issues: tuple[IssueRecord, ...]
     vectors: npt.NDArray[np.float32]
+    categories: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -37,13 +38,24 @@ class SearchHit:
     score: float
     updated_on: str
     snippet: str
+    category: str | None = None
 
 
-def make_snippet(description: str | None, max_length: int = 200) -> str:
-    """Collapse whitespace and truncate issue description for snippet display."""
+def make_snippet(
+    description: str | None,
+    max_length: int = 200,
+    *,
+    custom_fields_text: str | None = None,
+) -> str:
+    """Collapse whitespace and truncate custom fields + description for snippet display."""
     if max_length <= 0:
         raise ValueError(f"max_length must be positive, got {max_length}")
-    cleaned = " ".join((description or "").split())
+    parts = [
+        " ".join(part.split())
+        for part in (custom_fields_text or "", description or "")
+        if part.strip()
+    ]
+    cleaned = " ".join(parts)
     if not cleaned or len(cleaned) <= max_length:
         return cleaned
     if max_length == 1:
@@ -75,6 +87,7 @@ class SearchEngine:
         self._snapshot = IndexSnapshot(
             issues=(),
             vectors=np.empty((0, EMBEDDING_DIM), dtype=np.float32),
+            categories=(),
         )
 
     @property
@@ -82,16 +95,40 @@ class SearchEngine:
         """Return number of issues currently loaded in memory."""
         return len(self._snapshot.issues)
 
+    @property
+    def categories(self) -> tuple[str, ...]:
+        """Return sorted unique non-empty categories currently in memory."""
+        return self._snapshot.categories
+
     def reload(self) -> int:
         """Reload all issues from SQLite and swap the in-memory snapshot atomically."""
         with self._reload_lock:
             init_db(self._db_path)
             with contextlib.closing(open_connection(self._db_path)) as conn:
                 issues, vectors = load_all_issues(conn)
-            self._snapshot = IndexSnapshot(issues=tuple(issues), vectors=vectors)
+            categories = tuple(
+                sorted(
+                    {
+                        issue.category.strip()
+                        for issue in issues
+                        if issue.category and issue.category.strip()
+                    }
+                )
+            )
+            self._snapshot = IndexSnapshot(
+                issues=tuple(issues),
+                vectors=vectors,
+                categories=categories,
+            )
             return len(issues)
 
-    def search(self, query: str, *, top_k: int = 5) -> list[SearchHit]:
+    def search(
+        self,
+        query: str,
+        *,
+        top_k: int = 5,
+        category: str | None = None,
+    ) -> list[SearchHit]:
         """Return up to top_k issues sorted by descending cosine similarity."""
         if top_k <= 0:
             raise ValueError(f"top_k must be positive, got {top_k}")
@@ -100,30 +137,50 @@ class SearchEngine:
         if not query.strip() or not snapshot.issues:
             return []
 
+        cat_needle = category.strip().casefold() if category and category.strip() else None
+        if cat_needle is not None:
+            candidate_indices = [
+                idx
+                for idx, issue in enumerate(snapshot.issues)
+                if issue.category is not None and cat_needle in issue.category.casefold()
+            ]
+            if not candidate_indices:
+                return []
+            target_vectors = snapshot.vectors[candidate_indices]
+        else:
+            candidate_indices = list(range(len(snapshot.issues)))
+            target_vectors = snapshot.vectors
+
         formatted_query = build_query_text(query, self._max_text_length)
         query_vec = self._encoder.encode_query(formatted_query)
-        scores = snapshot.vectors @ query_vec
+        scores = target_vectors @ query_vec
 
-        total = len(snapshot.issues)
+        total = len(candidate_indices)
         k = min(top_k, total)
         if k == total:
-            top_indices = np.argsort(scores)[::-1]
+            ranked_local = np.argsort(scores)[::-1]
         else:
             candidates = np.argpartition(scores, -k)[-k:]
-            top_indices = candidates[np.argsort(scores[candidates])[::-1]]
+            ranked_local = candidates[np.argsort(scores[candidates])[::-1]]
 
         hits: list[SearchHit] = []
-        for raw_idx in top_indices:
-            idx = int(raw_idx)
-            issue = snapshot.issues[idx]
+        for raw_local_idx in ranked_local:
+            local_idx = int(raw_local_idx)
+            orig_idx = candidate_indices[local_idx]
+            issue = snapshot.issues[orig_idx]
             hits.append(
                 SearchHit(
                     issue_id=issue.id,
                     title=issue.subject,
                     url=issue.url,
-                    score=round(float(scores[idx]), 4),
+                    score=round(float(scores[local_idx]), 4),
                     updated_on=issue.updated_on,
-                    snippet=make_snippet(issue.description, self._snippet_length),
+                    category=issue.category,
+                    snippet=make_snippet(
+                        issue.description,
+                        self._snippet_length,
+                        custom_fields_text=issue.custom_fields_text,
+                    ),
                 )
             )
         return hits

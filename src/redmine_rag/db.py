@@ -22,18 +22,24 @@ CREATE TABLE IF NOT EXISTS issues (
     description TEXT,
     url TEXT NOT NULL,
     updated_on TEXT NOT NULL,
+    category TEXT,
+    custom_fields_text TEXT,
     vector BLOB NOT NULL
 );
 """
 
 _UPSERT_ISSUE_SQL = """
-INSERT INTO issues (id, subject, description, url, updated_on, vector)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO issues (
+    id, subject, description, url, updated_on, category, custom_fields_text, vector
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     subject = excluded.subject,
     description = excluded.description,
     url = excluded.url,
     updated_on = excluded.updated_on,
+    category = excluded.category,
+    custom_fields_text = excluded.custom_fields_text,
     vector = excluded.vector;
 """
 
@@ -47,6 +53,8 @@ class IssueRecord:
     description: str | None
     url: str
     updated_on: str
+    category: str | None = None
+    custom_fields_text: str | None = None
 
 
 def open_connection(db_path: Path) -> sqlite3.Connection:
@@ -61,9 +69,16 @@ def open_connection(db_path: Path) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path) -> None:
-    """Create the issues table if it does not yet exist."""
+    """Create or migrate the issues table if needed."""
     with contextlib.closing(open_connection(db_path)) as conn, conn:
         conn.execute(CREATE_ISSUES_TABLE_SQL)
+        existing_cols = {
+            str(row["name"]) for row in conn.execute("PRAGMA table_info(issues);").fetchall()
+        }
+        if "category" not in existing_cols:
+            conn.execute("ALTER TABLE issues ADD COLUMN category TEXT;")
+        if "custom_fields_text" not in existing_cols:
+            conn.execute("ALTER TABLE issues ADD COLUMN custom_fields_text TEXT;")
 
 
 def vector_to_blob(vector: npt.NDArray[np.float32]) -> bytes:
@@ -95,6 +110,8 @@ def upsert_issues(
             record.description,
             record.url,
             record.updated_on,
+            record.category,
+            record.custom_fields_text,
             vector_to_blob(vector),
         )
         for record, vector in items
@@ -109,7 +126,8 @@ def load_all_issues(
 ) -> tuple[list[IssueRecord], npt.NDArray[np.float32]]:
     """Load all stored issues and stack their vectors into a (N, 768) float32 matrix."""
     rows = conn.execute(
-        "SELECT id, subject, description, url, updated_on, vector FROM issues ORDER BY id ASC"
+        "SELECT id, subject, description, url, updated_on, category, custom_fields_text, vector "
+        "FROM issues ORDER BY id ASC"
     ).fetchall()
     if not rows:
         return [], np.empty((0, EMBEDDING_DIM), dtype=np.float32)
@@ -124,6 +142,12 @@ def load_all_issues(
                 description=str(row["description"]) if row["description"] is not None else None,
                 url=str(row["url"]),
                 updated_on=str(row["updated_on"]),
+                category=str(row["category"]) if row["category"] is not None else None,
+                custom_fields_text=(
+                    str(row["custom_fields_text"])
+                    if row["custom_fields_text"] is not None
+                    else None
+                ),
             )
         )
         vectors.append(blob_to_vector(bytes(row["vector"])))

@@ -46,6 +46,7 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
     reload_requests: list[httpx.Request] = []
 
     def redmine_handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["project_id"] == "support-project"
         offset = int(request.url.params["offset"])
         if offset == 0:
             return httpx.Response(
@@ -57,6 +58,13 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
                             "subject": "VPN接続エラー",
                             "description": "詳細1",
                             "updated_on": "2026-12-01T00:00:00Z",
+                            "category": {"id": 1, "name": "ユーザーA"},
+                            "custom_fields": [
+                                {"id": 10, "name": "対応", "value": "証明書再発行"},
+                                {"id": 11, "name": "現象", "value": "接続失敗"},
+                                {"id": 12, "name": "原因", "value": "期限切れ"},
+                                {"id": 13, "name": "その他", "value": "対象外"},
+                            ],
                         },
                         {
                             "id": 2,
@@ -99,6 +107,7 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
             mode="full",
             page_size=2,
             commit_chunk_size=2,
+            project_id="support-project",
             reload_url="http://127.0.0.1:8000/admin/reload",
             reload_transport=httpx.MockTransport(reload_handler),
             now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
@@ -111,12 +120,22 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
     assert summary.total_in_db == 3
     assert summary.reloaded_issues == 3
     assert len(encoder.calls) == 2
+    assert encoder.calls[0][0] == (
+        "検索文書: VPN接続エラー\n"
+        "現象: 接続失敗\n"
+        "原因: 期限切れ\n"
+        "対応: 証明書再発行\n"
+        "詳細1"
+    )
     assert len(reload_requests) == 1
     assert reload_requests[0].method == "POST"
 
     with contextlib.closing(open_connection(db_path)) as conn:
         records, matrix = load_all_issues(conn)
         assert [r.id for r in records] == [1, 2, 3]
+        assert records[0].category == "ユーザーA"
+        assert records[0].custom_fields_text == "現象: 接続失敗\n原因: 期限切れ\n対応: 証明書再発行"
+        assert records[1].category is None
         assert matrix.shape == (3, EMBEDDING_DIM)
 
 
