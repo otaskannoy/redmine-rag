@@ -393,3 +393,59 @@
 - 次の作業と担当：
   1. メンテナー：[PR #2](https://github.com/otaskannoy/redmine-rag/pull/2) をマージする。
   2. メンテナー：HX90 実機導入を実施する（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
+
+## 20261216-b0oa3q
+
+- 日時：2026-12-16 +09:00
+- 担当：メンテナー（人）、AI（リポジトリ全体のコードレビュー。コード変更なし）
+- テーマ：リポジトリ全体レビュー（`fix/issue-1-review-fixes` 時点）
+- 課題：issue-1-review-fixes
+- 確認した統合先のコミット：a3b0382（ローカル `main`。`git fetch origin` は権限エラーで失敗したため、最新の統合先は未確認）
+- 前提・参照：[20261216-pr2d4c](devlog-0001.md#20261216-pr2d4c)、対象コミット 155281c
+- 引継ぎ：指摘は下記の [PROPOSAL] のとおり。修正するかどうかと優先順位はメンテナーが判断する。
+
+### [FACT] 検証結果（155281c、WSL2）
+
+- `uv run --frozen pytest -q -m "not slow"`：`78 passed`
+- `uv run --frozen ruff check .`：`All checks passed!`
+- `uv run --frozen ruff format --check .`：**6 files would be reformatted**（例：`src/redmine_rag/api.py:213`）。過去の検証記録では `ruff check` のみ実施しており、フォーマッタは未確認だった。
+- `uv run --frozen mypy src tests`：`Success`
+- カスタムフィールドの保存・表示の往復で値が崩れることを再現：`現象` の複数行の値に `ERROR: connection refused` という行があると、表示用パーサ（`search.parse_custom_fields_text`）が `ERROR` という別項目に分け、さらに後続の `対応 内容: …`（名前に空白を含む項目）を `ERROR` の値にまとめてしまう。
+
+### [PROPOSAL] レビュー指摘（優先度順）
+
+1. カスタムフィールドの往復を壊れない形にする：`custom_fields_text` に表示用の構造化データ（JSON など）を保存し、埋め込み用テキストとは分ける（既知の minor 項目「カスタムフィールド表示パーサ改善」の具体的な再現例）。
+2. `is_private` が欠けている場合に公開扱いになる（`redmine.py` の `raw_item.get("is_private", False)`）：欠落時は警告を出すか除外する。対象 Redmine の応答に `is_private` が含まれるかは実機で確認する。
+3. offset 方式のページングと埋め込みを交互に行うため、同期中に先行 ID のチケットが削除・非公開化されると、後続の1件を読み飛ばすことがある。incremental ではカーソルが進むので、その更新は full を再実行するまで反映されない。ページを少し重ねて取得し ID で重複を除く、または先に対象 ID を確定させる案。
+4. `ruff format` を適用し、検証手順に `ruff format --check` を加える。
+5. 同期バッチの多重起動を防ぐ仕組み（ロックファイルなど）がない。full と incremental／prune が重なると、モデルの二重ロードと SQLite の書き込み競合が起きる。
+6. `reload_url` が `127.0.0.1` 固定のため、`HOST` を特定の LAN IP にすると reload できない。注意書きを加えるか、起動時に検知する。
+7. 細かい点：`Retry-After` の待機時間に上限がない。`updated_on` が欠けると空文字で保存され、incremental のフォールバックで例外になる。full の再実行で全件スキップされると進捗表示が出ない。
+
+### [OPEN] サブプロジェクトの扱い
+
+- 確認済みの範囲：`project_id` 指定時に `subproject_id` を指定していない。Redmine は設定によってサブプロジェクトのチケットも返す。
+- 次の作業と担当：メンテナーが、サブプロジェクトを対象に含めるかを決める（design.md 5章の扱いに準じ、AI は仮定を置かない）。
+
+## 20261216-mrg2p1
+
+- 日時：2026-12-16 08:04 +09:00
+- 担当：メンテナー（人）、AI（PR #2 マージ・ブランチ整理・Issue #1 進捗コメント）
+- テーマ：PR #2 マージおよび Issue #1 進捗記録
+- 課題：issue-1-review-fixes
+- 確認した統合先のコミット：f2223bb（`main`）
+- 前提・参照：[20261216-pr2d4c](devlog-0001.md#20261216-pr2d4c)、[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)、[GitHub PR #2](https://github.com/otaskannoy/redmine-rag/pull/2)
+- 引継ぎ：PR #2 を `main` へマージし（`f2223bb`）、不要となった `fix/issue-1-review-fixes` ブランチを削除、Issue #1 へ進捗コメントを投稿した。全体レビュー（`20261216-b0oa3q`）の提案7件・サブプロジェクト確認事項、Issue #1 残4項目、および HX90 実機導入が次の検討・作業対象。
+
+### [FACT] マージ・同期結果
+
+- [PR #2](https://github.com/otaskannoy/redmine-rag/pull/2) を `main` へマージ完了（マージコミット：`f2223bb`）。
+- リモートおよびローカルの `fix/issue-1-review-fixes` ブランチを削除し、ローカル `main` を `f2223bb` へ同期済み。
+- [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1#issuecomment-7752714415) へマージ完了報告と残る低優先 minor 4項目（`prune` 時の必要フィールド限定取得、5年超チケットの期限切れ整理、カスタムフィールド表示パーサ改善、Hugging Face モデルの `revision` 固定）をコメント投稿（Issue #1 はオープンのまま維持）。
+
+### [OPEN] 次作業（レビュー指摘判断・HX90実機導入）
+
+- 確認済みの範囲：PR #2 の全変更および全体レビュー記録（[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)）の `main` 反映準備完了。
+- 次の作業と担当：
+  1. メンテナー：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q) の提案7件・サブプロジェクト扱い、および Issue #1 残4項目の採否・優先順位を判断する。
+  2. メンテナー：HX90 実機（PowerShell）での `uv sync`・7日分疎通同期・実機ベンチマーク・WinSW/タスクスケジューラ配備を実施する（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
