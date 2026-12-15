@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,16 @@ from redmine_rag.embedding import DEFAULT_MAX_TEXT_LENGTH
 
 
 def test_load_app_config_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("DB_PATH", "MAX_TEXT_LENGTH", "HOST", "PORT"):
+    for name in (
+        "DB_PATH",
+        "MAX_TEXT_LENGTH",
+        "HOST",
+        "PORT",
+        "MAX_CONCURRENT_ENCODES",
+        "SEARCH_RATE_LIMIT_REQUESTS",
+        "SEARCH_RATE_LIMIT_WINDOW_SECONDS",
+        "ENABLE_DOCS",
+    ):
         monkeypatch.delenv(name, raising=False)
 
     cfg = load_app_config()
@@ -19,6 +29,10 @@ def test_load_app_config_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cfg.max_text_length == DEFAULT_MAX_TEXT_LENGTH
     assert cfg.host == "0.0.0.0"
     assert cfg.port == 8000
+    assert cfg.max_concurrent_encodes == 1
+    assert cfg.search_rate_limit_requests == 60
+    assert cfg.search_rate_limit_window_seconds == 60
+    assert cfg.enable_docs is False
 
 
 def test_load_app_config_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -26,12 +40,20 @@ def test_load_app_config_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MAX_TEXT_LENGTH", "2500")
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "9090")
+    monkeypatch.setenv("MAX_CONCURRENT_ENCODES", "2")
+    monkeypatch.setenv("SEARCH_RATE_LIMIT_REQUESTS", "0")
+    monkeypatch.setenv("SEARCH_RATE_LIMIT_WINDOW_SECONDS", "30")
+    monkeypatch.setenv("ENABLE_DOCS", "true")
 
     cfg = load_app_config()
     assert cfg.db_path == Path("/tmp/custom_issues.db")
     assert cfg.max_text_length == 2500
     assert cfg.host == "127.0.0.1"
     assert cfg.port == 9090
+    assert cfg.max_concurrent_encodes == 2
+    assert cfg.search_rate_limit_requests == 0
+    assert cfg.search_rate_limit_window_seconds == 30
+    assert cfg.enable_docs is True
 
 
 @pytest.mark.parametrize("bad_port", ["0", "-1", "70000", "abc"])
@@ -101,3 +123,40 @@ def test_load_sync_config_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("REDMINE_API_KEY", "   ")
     with pytest.raises(ValueError, match="REDMINE_API_KEY"):
         load_sync_config()
+
+
+def test_load_app_config_rejects_invalid_security_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAX_CONCURRENT_ENCODES", "0")
+    with pytest.raises(ValueError, match="MAX_CONCURRENT_ENCODES"):
+        load_app_config()
+    monkeypatch.delenv("MAX_CONCURRENT_ENCODES", raising=False)
+
+    monkeypatch.setenv("SEARCH_RATE_LIMIT_REQUESTS", "-1")
+    with pytest.raises(ValueError, match="SEARCH_RATE_LIMIT_REQUESTS"):
+        load_app_config()
+    monkeypatch.delenv("SEARCH_RATE_LIMIT_REQUESTS", raising=False)
+
+    monkeypatch.setenv("ENABLE_DOCS", "maybe")
+    with pytest.raises(ValueError, match="ENABLE_DOCS"):
+        load_app_config()
+
+
+def test_load_sync_config_warns_on_plain_http(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("REDMINE_API_KEY", "dummy-api-key")
+
+    monkeypatch.setenv("REDMINE_URL", "https://redmine.example.com")
+    with caplog.at_level(logging.WARNING, logger="redmine_rag.config"):
+        load_sync_config()
+    assert not caplog.records
+
+    caplog.clear()
+    monkeypatch.setenv("REDMINE_URL", "http://redmine.example.com")
+    with caplog.at_level(logging.WARNING, logger="redmine_rag.config"):
+        cfg = load_sync_config()
+    assert cfg.redmine_url == "http://redmine.example.com"
+    assert any("plain HTTP" in rec.message for rec in caplog.records)

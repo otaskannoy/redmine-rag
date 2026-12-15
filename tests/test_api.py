@@ -179,3 +179,63 @@ def test_admin_reload_allows_ipv4_and_ipv6_loopback(tmp_path: Path, local_host: 
         assert reload_res.status_code == 200
         assert reload_res.json() == {"status": "ok", "issues": 3}
         assert client.get("/health").json() == {"status": "ok", "issues": 3}
+
+
+def test_search_rejects_overlong_query(tmp_path: Path) -> None:
+    db_path = tmp_path / "maxlen.db"
+    encoder = _FakeApiEncoder()
+    _seed_sample_db(db_path, encoder)
+
+    app = create_app(AppConfig(db_path=db_path), encoder=encoder)
+    with TestClient(app) as client:
+        too_long = client.post("/search", json={"query": "a" * 4001})
+        assert too_long.status_code == 422
+
+        boundary_ok = client.post("/search", json={"query": "a" * 4000})
+        assert boundary_ok.status_code == 200
+
+
+def test_search_rate_limiting(tmp_path: Path) -> None:
+    db_path = tmp_path / "ratelimit.db"
+    encoder = _FakeApiEncoder()
+    _seed_sample_db(db_path, encoder)
+
+    limited_app = create_app(
+        AppConfig(
+            db_path=db_path,
+            search_rate_limit_requests=2,
+            search_rate_limit_window_seconds=60,
+        ),
+        encoder=encoder,
+    )
+    with TestClient(limited_app) as client:
+        assert client.post("/search", json={"query": "VPN"}).status_code == 200
+        assert client.post("/search", json={"query": "VPN"}).status_code == 200
+        third = client.post("/search", json={"query": "VPN"})
+        assert third.status_code == 429
+
+    unlimited_app = create_app(
+        AppConfig(db_path=db_path, search_rate_limit_requests=0),
+        encoder=encoder,
+    )
+    with TestClient(unlimited_app) as client:
+        for _ in range(5):
+            assert client.post("/search", json={"query": "VPN"}).status_code == 200
+
+
+def test_openapi_docs_disabled_by_default_and_configurable(tmp_path: Path) -> None:
+    db_path = tmp_path / "docs.db"
+    encoder = _FakeApiEncoder()
+    _seed_sample_db(db_path, encoder)
+
+    default_app = create_app(AppConfig(db_path=db_path), encoder=encoder)
+    with TestClient(default_app) as client:
+        assert client.get("/docs").status_code == 404
+        assert client.get("/redoc").status_code == 404
+        assert client.get("/openapi.json").status_code == 404
+
+    docs_app = create_app(AppConfig(db_path=db_path, enable_docs=True), encoder=encoder)
+    with TestClient(docs_app) as client:
+        assert client.get("/docs").status_code == 200
+        assert client.get("/redoc").status_code == 200
+        assert client.get("/openapi.json").status_code == 200

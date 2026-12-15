@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -13,10 +14,19 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from redmine_rag.db import count_issues, list_issue_ids, load_all_issues, open_connection
+from redmine_rag.db import (
+    IssueRecord,
+    count_issues,
+    get_sync_state,
+    init_db,
+    list_issue_ids,
+    load_all_issues,
+    open_connection,
+    upsert_issues,
+)
 from redmine_rag.embedding import EMBEDDING_DIM
 from redmine_rag.redmine import RedmineAPIError, RedmineClient
-from redmine_rag.sync import ReloadError, sync_issues
+from redmine_rag.sync import SYNC_STATE_LAST_SUCCESS_KEY, ReloadError, sync_issues
 
 
 class _FakeSyncEncoder:
@@ -179,7 +189,7 @@ def test_incremental_sync_uses_latest_updated_on_minus_margin_and_skips_empty_en
             now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
         )
 
-    # Incremental update: cursor should be 2026-12-10T10:00:00Z - 5min = 09:55:00Z
+    # Incremental update: cursor uses persisted sync_started_at (00:00:00Z) - 5min = 23:55:00Z
     seen_filters: list[str] = []
 
     def delta_handler(request: httpx.Request) -> httpx.Response:
@@ -210,14 +220,16 @@ def test_incremental_sync_uses_latest_updated_on_minus_margin_and_skips_empty_en
             encoder=encoder,
             mode="incremental",
             margin_minutes=5,
+            now_fn=lambda: datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC),
         )
 
-    assert seen_filters == [">=2026-12-10T09:55:00Z"]
+    assert seen_filters == [">=2026-12-14T23:55:00Z"]
     assert summary.upserted == 1
     assert summary.total_in_db == 1
     with contextlib.closing(open_connection(db_path)) as conn:
         records, _ = load_all_issues(conn)
         assert records[0].subject == "更新後件名"
+        assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) == "2026-12-15T12:00:00Z"
 
     # Zero-diff incremental run must NOT instantiate RuriEncoder when encoder=None
     def fail_encoder_init(*args: object, **kwargs: object) -> object:
@@ -265,7 +277,7 @@ def test_prune_mode_and_empty_guard(tmp_path: Path) -> None:
     ) as client:
         sync_issues(client, db_path, encoder=encoder, mode="full")
 
-    # Prune where only id=2 remains visible
+    # Prune where 2 of 3 remain visible (33.3% <= default 50% ratio guard)
     def prune_handler(request: httpx.Request) -> httpx.Response:
         ts = "2026-12-01T00:00:00Z"
         return httpx.Response(
@@ -273,8 +285,9 @@ def test_prune_mode_and_empty_guard(tmp_path: Path) -> None:
             json={
                 "issues": [
                     {"id": 2, "subject": "B", "description": "B", "updated_on": ts},
+                    {"id": 3, "subject": "C", "description": "C", "updated_on": ts},
                 ],
-                "total_count": 1,
+                "total_count": 2,
             },
         )
 
@@ -285,10 +298,53 @@ def test_prune_mode_and_empty_guard(tmp_path: Path) -> None:
     ) as client:
         summary = sync_issues(client, db_path, mode="prune")
 
-    assert summary.deleted == 2
-    assert summary.total_in_db == 1
+    assert summary.deleted == 1
+    assert summary.total_in_db == 2
     with contextlib.closing(open_connection(db_path)) as conn:
-        assert list_issue_ids(conn) == {2}
+        assert list_issue_ids(conn) == {2, 3}
+
+    # Prune exceeding max_prune_ratio (removing 2 of 2 = 100%, wait: test 1 of 3 visible -> 66.7%)
+    # Reseed id=1 so DB has 3 issues again, then return only id=2 (2/3 = 66.7% > 50%).
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(seed_handler),
+    ) as client:
+        sync_issues(client, db_path, encoder=encoder, mode="full")
+
+    def excessive_prune_handler(request: httpx.Request) -> httpx.Response:
+        ts = "2026-12-01T00:00:00Z"
+        return httpx.Response(
+            200,
+            json={
+                "issues": [{"id": 2, "subject": "B", "description": "B", "updated_on": ts}],
+                "total_count": 1,
+            },
+        )
+
+    with (
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            transport=httpx.MockTransport(excessive_prune_handler),
+        ) as client,
+        pytest.raises(RedmineAPIError, match="max_prune_ratio"),
+    ):
+        sync_issues(client, db_path, mode="prune")
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == {1, 2, 3}
+
+    # force_prune=True overrides max_prune_ratio
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(excessive_prune_handler),
+    ) as client:
+        forced_ratio = sync_issues(client, db_path, mode="prune", force_prune=True)
+
+    assert forced_ratio.deleted == 2
+    assert forced_ratio.total_in_db == 1
 
     # Empty remote response raises unless allow_empty_prune=True
     def empty_handler(request: httpx.Request) -> httpx.Response:
@@ -353,9 +409,10 @@ def test_winsw_xml_template_is_valid_and_has_expected_config() -> None:
     executable_text = root.findtext("executable") or ""
     assert executable_text.endswith("redmine-rag-server.exe")
 
-    env_names = {elem.attrib["name"] for elem in root.findall("env")}
-    assert env_names == {"DB_PATH", "MAX_TEXT_LENGTH", "HOST", "PORT"}
-    assert "REDMINE_API_KEY" not in env_names
+    env_map = {elem.attrib["name"]: elem.attrib["value"] for elem in root.findall("env")}
+    assert set(env_map.keys()) == {"DB_PATH", "MAX_TEXT_LENGTH", "HOST", "PORT", "HF_HOME"}
+    assert env_map["HF_HOME"] == "%BASE%\\cache\\huggingface"
+    assert "REDMINE_API_KEY" not in env_map
 
 
 def test_private_issues_are_excluded_and_deleted_when_made_private(
@@ -501,3 +558,327 @@ def test_prune_removes_issues_marked_private(tmp_path: Path) -> None:
     assert summary.total_in_db == 1
     with contextlib.closing(open_connection(db_path)) as conn:
         assert list_issue_ids(conn) == {10}
+
+
+def test_incremental_sync_mid_run_failure_preserves_cursor(tmp_path: Path) -> None:
+    db_path = tmp_path / "cursor_fail.db"
+    encoder = _FakeSyncEncoder()
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "初期",
+                        "description": "A",
+                        "updated_on": "2026-12-01T00:00:00Z",
+                    }
+                ],
+                "total_count": 1,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(ok_handler),
+    ) as client:
+        sync_issues(
+            client,
+            db_path,
+            encoder=encoder,
+            mode="incremental",
+            now_fn=lambda: datetime(2026, 12, 10, 0, 0, 0, tzinfo=UTC),
+        )
+
+    def failing_page2_handler(request: httpx.Request) -> httpx.Response:
+        offset = int(request.url.params["offset"])
+        if offset == 0:
+            return httpx.Response(
+                200,
+                json={
+                    "issues": [
+                        {
+                            "id": 2,
+                            "subject": "途中成功",
+                            "description": "B",
+                            "updated_on": "2026-12-12T00:00:00Z",
+                        }
+                    ],
+                    "total_count": 2,
+                },
+            )
+        return httpx.Response(500, json={"error": "boom"})
+
+    with (
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            max_retries=0,
+            transport=httpx.MockTransport(failing_page2_handler),
+        ) as client,
+        pytest.raises(RedmineAPIError, match="HTTP 500"),
+    ):
+        sync_issues(
+            client,
+            db_path,
+            encoder=encoder,
+            mode="incremental",
+            page_size=1,
+            commit_chunk_size=1,
+            now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
+        )
+
+    # Cursor must remain at 2026-12-10T00:00:00Z despite chunk #2 committing
+    seen_filters: list[str] = []
+
+    def check_cursor_handler(request: httpx.Request) -> httpx.Response:
+        seen_filters.append(request.url.params["updated_on"])
+        return httpx.Response(200, json={"issues": [], "total_count": 0})
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(check_cursor_handler),
+    ) as client:
+        sync_issues(
+            client,
+            db_path,
+            mode="incremental",
+            margin_minutes=5,
+            now_fn=lambda: datetime(2026, 12, 15, 6, 0, 0, tzinfo=UTC),
+        )
+
+    assert seen_filters == [">=2026-12-09T23:55:00Z"]
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) == "2026-12-15T06:00:00Z"
+
+
+def test_incremental_sync_legacy_db_fallback_clamps_future_timestamp(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy_cursor.db"
+    init_db(db_path)
+    vec = np.zeros(EMBEDDING_DIM, dtype=np.float32)
+    vec[0] = 1.0
+    with contextlib.closing(open_connection(db_path)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=1,
+                        subject="未来時刻チケット",
+                        description="test",
+                        url="https://redmine.example.com/issues/1",
+                        updated_on="2099-01-01T00:00:00Z",
+                    ),
+                    vec,
+                )
+            ],
+        )
+
+    seen_filters: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_filters.append(request.url.params["updated_on"])
+        return httpx.Response(200, json={"issues": [], "total_count": 0})
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        sync_issues(
+            client,
+            db_path,
+            mode="incremental",
+            margin_minutes=5,
+            now_fn=lambda: datetime(2026, 12, 15, 1, 0, 0, tzinfo=UTC),
+        )
+
+    assert seen_filters == [">=2026-12-15T00:55:00Z"]
+
+
+def test_private_issue_deleted_immediately_and_reloaded_on_partial_failure(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    db_path = tmp_path / "private_fail.db"
+    encoder = _FakeSyncEncoder()
+
+    def seed_handler(request: httpx.Request) -> httpx.Response:
+        ts = "2026-12-01T00:00:00Z"
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {"id": 1, "subject": "A", "description": "A", "updated_on": ts},
+                    {"id": 2, "subject": "B", "description": "B", "updated_on": ts},
+                ],
+                "total_count": 2,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(seed_handler),
+    ) as client:
+        sync_issues(client, db_path, encoder=encoder, mode="full")
+
+    def fail_after_private(target_id: int) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            offset = int(request.url.params["offset"])
+            if offset == 0:
+                return httpx.Response(
+                    200,
+                    json={
+                        "issues": [
+                            {
+                                "id": target_id,
+                                "subject": "非公開",
+                                "description": "秘密",
+                                "updated_on": "2026-12-05T00:00:00Z",
+                                "is_private": True,
+                            }
+                        ],
+                        "total_count": 2,
+                    },
+                )
+            return httpx.Response(500, json={"error": "redmine down"})
+
+        return httpx.MockTransport(handler)
+
+    reload_calls: list[httpx.Request] = []
+
+    def reload_ok(request: httpx.Request) -> httpx.Response:
+        reload_calls.append(request)
+        return httpx.Response(200, json={"status": "ok", "issues": 1})
+
+    with (
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            max_retries=0,
+            transport=fail_after_private(1),
+        ) as client,
+        pytest.raises(RedmineAPIError, match="HTTP 500"),
+    ):
+        sync_issues(
+            client,
+            db_path,
+            mode="incremental",
+            page_size=1,
+            reload_url="http://127.0.0.1:8000/admin/reload",
+            reload_transport=httpx.MockTransport(reload_ok),
+        )
+
+    assert len(reload_calls) == 1
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == {2}
+
+    # Reload failure must NOT mask the original RedmineAPIError
+    def reload_fail(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"detail": "unavailable"})
+
+    with (
+        caplog.at_level(logging.WARNING, logger="redmine_rag.sync"),
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            max_retries=0,
+            transport=fail_after_private(2),
+        ) as client,
+        pytest.raises(RedmineAPIError, match="HTTP 500"),
+    ):
+        sync_issues(
+            client,
+            db_path,
+            mode="incremental",
+            page_size=1,
+            reload_url="http://127.0.0.1:8000/admin/reload",
+            reload_transport=httpx.MockTransport(reload_fail),
+        )
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == set()
+    assert any("Best-effort reload" in rec.message for rec in caplog.records)
+
+
+def test_full_sync_skips_unchanged_and_supports_force_reembed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "full_skip.db"
+    encoder = _FakeSyncEncoder()
+    updated_on_2 = "2026-12-02T00:00:00Z"
+
+    def full_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "VPN",
+                        "description": "1",
+                        "updated_on": "2026-12-01T00:00:00Z",
+                    },
+                    {
+                        "id": 2,
+                        "subject": "メール",
+                        "description": "2",
+                        "updated_on": updated_on_2,
+                    },
+                ],
+                "total_count": 2,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(full_handler),
+    ) as client:
+        first = sync_issues(client, db_path, encoder=encoder, mode="full")
+    assert first.upserted == 2
+    assert first.skipped_unchanged == 0
+
+    def fail_encoder_init(*args: object, **kwargs: object) -> object:
+        raise AssertionError("RuriEncoder should not be initialized when all issues are unchanged")
+
+    monkeypatch.setattr("redmine_rag.sync.RuriEncoder", fail_encoder_init)
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(full_handler),
+    ) as client:
+        second = sync_issues(client, db_path, mode="full")
+    assert second.fetched == 2
+    assert second.upserted == 0
+    assert second.skipped_unchanged == 2
+
+    # Updating ticket #2 re-embeds only #2
+    updated_on_2 = "2026-12-03T00:00:00Z"
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(full_handler),
+    ) as client:
+        third = sync_issues(client, db_path, encoder=encoder, mode="full")
+    assert third.upserted == 1
+    assert third.skipped_unchanged == 1
+
+    # force_reembed=True re-embeds all even with unchanged timestamps
+    encoder.calls.clear()
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(full_handler),
+    ) as client:
+        fourth = sync_issues(client, db_path, encoder=encoder, mode="full", force_reembed=True)
+    assert fourth.upserted == 2
+    assert fourth.skipped_unchanged == 0
+    assert len(encoder.calls) == 1
+    assert len(encoder.calls[0]) == 2

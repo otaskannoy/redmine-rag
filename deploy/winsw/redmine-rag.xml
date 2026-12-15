@@ -9,6 +9,7 @@
   <env name="MAX_TEXT_LENGTH" value="4000" />
   <env name="HOST" value="0.0.0.0" />
   <env name="PORT" value="8000" />
+  <env name="HF_HOME" value="%BASE%\cache\huggingface" />
 
   <logpath>%BASE%\logs</logpath>
   <log mode="roll-by-size">

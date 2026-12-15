@@ -319,3 +319,52 @@
 - 次の作業と担当：
   1. メンテナー：本変更をコミット・`push` する。
   2. メンテナー：HX90（PowerShell）でクローン・`uv sync`・7日分疎通同期・実機ベンチマーク・WinSW サービス登録を行う（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
+
+## 20261216-r7m2k9
+
+- 日時：2026-12-16 07:45 +09:00
+- 担当：メンテナー（人）、AI（Issue #1 案1の実装・テスト・設計整合）
+- テーマ：GitHub Issue #1 案1（HX90配備前対応・重要修正・一部改善）の反映
+- 課題：issue-1-review-fixes
+- 確認した統合先のコミット：a3b0382（ローカル `main`・`origin/main` とも一致）
+- 前提・参照：[20261215-hx90p4](devlog-0001.md#20261215-hx90p4)、[GitHub Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1)、[docs/design.md](../design.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+- 引継ぎ：Issue #1 のメンテナー選択（案1：計12項目＝HX90配備前2件＋重要6件＋一部改善4件）を実装・設計反映し、`pytest` 78件・`ruff`・`mypy` 全通過を確認済み（PR作成対象）。
+
+### [DECISION] GitHub Issue #1 レビュー指摘への対応方針（案1）
+
+- 承認者と根拠：メンテナー（2026-12-15/16 Issue #1 確認後に案1「HX90配備前2件＋重要6件＋一部改善4件」を選択）
+- 適用範囲と反映先：
+  - **HX90配備前（2件）**：
+    1. [docs/design.md](../design.md) セクション4の旧 `.env` 記述を「プロセス環境変数管理（`.env` ファイル作成・読み込み禁止）」へ統一し、[deploy/winsw/README.md](../../deploy/winsw/README.md) にタスクスケジューラ実行ユーザーの環境変数設定対象を明記。
+    2. [deploy/winsw/redmine-rag.xml](../../deploy/winsw/redmine-rag.xml) と [deploy/winsw/README.md](../../deploy/winsw/README.md)（および [README.md](../../README.md)）へ共通 `HF_HOME`（`%BASE%\cache\huggingface`）を追加し、WinSW（既定 `LocalSystem`）とタスク実行ユーザー間のモデルキャッシュ二重ダウンロード・不整合を解消。
+  - **重要修正（6件）**：
+    1. `sync_state` テーブルを新設し、差分更新カーソル（`last_successful_sync_at`）は同期開始時刻を全チャンク正常完了時のみ保存する方式へ変更（途中失敗時の取りこぼし防止、従来DBフォールバック時は未来時刻を同期開始時刻でクランプ）。
+    2. `is_private: true` チケット検出時はループ完了を待たず即座に SQLite から削除し、途中失敗時でも削除が発生していれば best-effort で `POST /admin/reload` を試行（元の例外をマスクしない）。
+    3. `prune` に削除率上限ガード（既定 `0.5`＝50%、`--max-prune-ratio` / `--force-prune`）を追加。
+    4. `POST /search` の `query` 長上限（4000文字、`category` 200文字）・送信元IP別インメモリレート制限（既定60秒60回、`SEARCH_RATE_LIMIT_REQUESTS=0` で無効可、超過時 HTTP 429）を追加し、`/docs`・`/redoc`・`/openapi.json` を既定無効化（`ENABLE_DOCS=true` で有効化可）。
+    5. `SearchEngine.search` の `encode_query` を `threading.Semaphore`（既定 `MAX_CONCURRENT_ENCODES=1`）で直列化保護。
+    6. `REDMINE_URL` が `http://` の場合に警告ログを出力。
+  - **一部改善（4件）**：
+    1. `full` 同期で DB 上の `updated_on` が一致する既存チケットの再エンベディングをスキップ（`--force-reembed` で強制再計算可）。
+    2. `vector_to_blob` / `blob_to_vector` で `np.all(np.isfinite(...))` による NaN / Inf 検証を追加。
+    3. [.gitignore](../../.gitignore) に `redmine-rag-service.exe`・`redmine-rag-service.xml`・`cache/` を追加。
+    4. `SearchEngine.search` の同率スコア順位付けを `np.argsort(-scores, kind="stable")` による `issue_id` 昇順へ決定化。
+
+### [FACT] Issue #1 案1 の実装・検証結果
+
+- 更新ファイル：
+  - ドキュメント・設定：[.gitignore](../../.gitignore)、[README.md](../../README.md)、[docs/design.md](../design.md)、[deploy/winsw/redmine-rag.xml](../../deploy/winsw/redmine-rag.xml)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+  - 実装：[src/redmine_rag/db.py](../../src/redmine_rag/db.py)、[src/redmine_rag/config.py](../../src/redmine_rag/config.py)、[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)、[src/redmine_rag/search.py](../../src/redmine_rag/search.py)、[src/redmine_rag/api.py](../../src/redmine_rag/api.py)
+  - テスト：[tests/test_config.py](../../tests/test_config.py)、[tests/test_db.py](../../tests/test_db.py)、[tests/test_sync.py](../../tests/test_sync.py)、[tests/test_search.py](../../tests/test_search.py)、[tests/test_api.py](../../tests/test_api.py)
+- 実行済み検証（最終コード編集後に実施）：
+  - `uv run pytest -v`：`78 passed in 12.49s`（`sync_state` カーソル保持・途中失敗・未来時刻クランプ、即時非公開削除＋partial reload、prune 比率ガード、`full` 未変更スキップ・`--force-reembed`、NaN/Inf 拒否、同率タイブレーク、推論セマフォ、`query` 長上限、レート制限429、OpenAPI既定404、`http://` 警告、`HF_HOME` を含む全78件）。
+  - `uv run ruff check .`：`All checks passed!`
+  - `uv run mypy src tests scripts`：`Success: no issues found in 22 source files`
+  - 機密情報・`.env`・差分確認：`.env` 不在、`git diff --check` 異常なし、社内URL・実プロジェクト識別子・実APIキーの混入なし。
+
+### [OPEN] コミット・push、HX90実機導入、およびIssue #1 残項目
+
+- 確認済みの範囲：Issue #1 案1 の12項目すべて実装完了・自動テスト78件・Linter・型チェック全通過。
+- 次の作業と担当：
+  1. メンテナー：本変更（PR）を確認・マージし、必要に応じて GitHub Issue #1 へコメント・クローズする（残る低優先 minor 項目＝`prune` 時の必要フィールド限定、5年超期限切れ整理、カスタムフィールド表示パーサ改善、HFモデル `revision` 固定は別Issueまたは後続判断）。
+  2. メンテナー：HX90 実機（PowerShell）での導入・7日分疎通同期・実機ベンチマーク・WinSW/タスクスケジューラ配備を実施する。

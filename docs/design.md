@@ -30,25 +30,29 @@
 
 ### 3.2 Redmine 同期・差分更新バッチ
 
-- 初回／全件取得: GET /issues.json に `status_id=*`、`limit=100`、`sort=id:asc`（対象プロジェクト指定時は `project_id` に文字列識別子または数値ID）を指定し、ページネーション中のoffsetズレを防止する。取得時に `is_private: true` のチケットは埋め込み・DB保存の対象外とする。
-- 日次差分更新: 前回最終更新日時から数分のマージンを引いた時刻を `updated_on` に指定して取得し、公開チケットをSQLiteへ UPSERT する（`category`・指定カスタムフィールド文字列も保持）。既存チケットが `is_private: true` に変更されていた場合は SQLite から即削除する。
-- 定期整合性チェック: 定期的に公開チケットID一覧を取得し、DB側と照合して削除済み・非公開化・権限変更されたチケットを除外する。
+- 初回／全件取得: GET /issues.json に `status_id=*`、`limit=100`、`sort=id:asc`（対象プロジェクト指定時は `project_id` に文字列識別子または数値ID）を指定し、ページネーション中のoffsetズレを防止する。取得時に `is_private: true` のチケットは埋め込み・DB保存の対象外とし、既にDBに存在した場合は即削除する。また、`updated_on` がDBと一致する既存公開チケットは再エンベディングをスキップする（`--force-reembed` で強制再計算可能）。
+- 日次差分更新: `sync_state` テーブルに記録された前回正常完了時の同期開始時刻（未記録時は従来DBの `MAX(updated_on)` を同期開始時刻で上限クランプした値）から数分のマージンを引いた時刻を `updated_on` に指定して取得する。`sync_state` のカーソルは全チャンクがエラーなく完了した時点でのみ更新し、途中失敗時のチケット取りこぼしを防ぐ。既存チケットが `is_private: true` に変更されていた場合は検出時に即座に SQLite から削除し、途中失敗時も削除が発生していれば best-effort で `POST /admin/reload` を試行する。
+- 定期整合性チェック: 定期的に公開チケットID一覧を取得し、DB側と照合して削除済み・非公開化・権限変更されたチケットを除外する。安全ガードとしてリモート0件応答時（`--allow-empty-prune` で解除）に加え、削除率が上限（既定 50%、`--max-prune-ratio`）を超える場合は中断する（`--force-prune` で解除）。
 - 長文チケットと埋め込み順の扱い: ruri-v3-310mは最大8,192トークン対応だが、スタックトレースやログが大量に貼られたチケットはCPU推論が極端に遅くなるため、埋め込み前に先頭N文字（既定 4,000文字）で切り捨てる上限を設け、バッチ時間を安定させる。長文説明でカスタム項目が切り落とされないよう、「件名 → 指定カスタムフィールド（現象・原因・対応） → 説明」の順で結合する。
 - 定期バッチの実行方式: WindowsタスクスケジューラからPythonバッチを起動し、完了後に POST /admin/reload を叩く構成とする（API常駐はWinSW）。
 
 ### 3.3 API・UI設計
 
-- フレームワーク: FastAPI（UIは素のHTML/JS 1ページを StaticFiles で同一オリジン配信）。
+- フレームワーク: FastAPI（UIは素のHTML/JS 1ページを StaticFiles で同一オリジン配信）。Swagger UI / OpenAPI（`/docs`・`/redoc`・`/openapi.json`）は既定で無効とする（`ENABLE_DOCS=true` で有効化可能）。
 - 検索エンドポイント: POST /search
-  - 将来のGoogle Chat連携を見据え、レスポンスにはタイトル・URLだけでなく issue_id、score、updated_on、category、本文先頭スニペット を含める。
-  - `category` 指定時は部分一致で対象を絞り込んでからコサイン類似度検索する。
+  - 将来のGoogle Chat連携を見据え、レスポンスにはタイトル・URLだけでなく issue_id、score、updated_on、category、custom_fields、本文先頭スニペット を含める。
+  - `category` 指定時は部分一致で対象を絞り込んでからコサイン類似度検索する。同率スコアは `issue_id` 昇順で決定的に順位付けする。
+  - 推論負荷保護のため、`query` 最大長（4000文字）、送信元IPごとのインメモリレート制限（既定60秒間に60回、超過時HTTP 429）、および `SearchEngine` 内のエンコード同時実行数制限（セマフォ、既定1並列）を備える。
 - カテゴリ一覧エンドポイント: GET /categories
   - DBに保存されているユニークなカテゴリ一覧を返し、UIの入力補完（datalist）に利用する。
 
 ## 4. リポジトリ・セキュリティ運用
 
 - 公開形態: パブリックリポジトリ（MITライセンス）。
-- 機密情報管理: Redmine APIキー、Redmine URL、対象・除外プロジェクトIDなどの社内固有情報はすべて .env に外出しし、リポジトリには .env.example のみを置く（LLMにも .env は渡さない）。
+- 機密情報・環境変数管理: Redmine APIキー、Redmine URL、対象プロジェクトIDなどの社内固有情報はプロセス環境変数（PowerShell、タスクスケジューラ実行ユーザーの環境変数、または WinSW の `<env>`）から供給する。`.env` ファイルの作成・読み込みは禁止し、リポジトリには定義例としての `.env.example` のみを置く（LLMにも機密値は渡さない）。
+- キャッシュ・通信の注意点:
+  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通パス（例: `%BASE%\cache\huggingface`）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。
+  - `REDMINE_URL` が平文 `http://` の場合は APIキー平文送信リスクを知らせる警告ログを出力する（可能なら `https://` を使用する）。
 - 留保事項: gitleaks や pre-commit フックによる機械的ブロックは初期段階では見送り、必要に応じて後から導入する。
 
 ## 5. 着工前の要確認事項（優先度順）
@@ -100,16 +104,22 @@ CREATE TABLE IF NOT EXISTS issues (
     custom_fields_text TEXT,
     vector BLOB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS sync_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 ```
 
-- vector は float32 × 768次元、L2正規化済み
+- vector は float32 × 768次元、L2正規化済み（NaN / Inf を含まない有限値のみ許可）
+- `sync_state` には前回正常完了した同期の開始時刻（`last_successful_sync_at`）等を保存する
 - DBはWALモードで開く
 
 ### 6.4 APIのJSONスキーマ
 
 POST /search
 
-リクエスト:
+リクエスト（`query` は 1〜4000文字、`category` は最大200文字）:
 
 ```json
 {"query": "問い合わせ文", "top_k": 5, "category": "絞り込みカテゴリ（部分一致・任意）"}
