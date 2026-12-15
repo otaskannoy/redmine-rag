@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from redmine_rag.embedding import DEFAULT_CUSTOM_FIELDS, DEFAULT_MAX_TEXT_LENGTH, MODEL_NAME
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -20,6 +23,10 @@ class AppConfig:
     model_name: str = MODEL_NAME
     device: str = "cpu"
     snippet_length: int = 200
+    max_concurrent_encodes: int = 1
+    search_rate_limit_requests: int = 60
+    search_rate_limit_window_seconds: int = 60
+    enable_docs: bool = False
 
 
 @dataclass(frozen=True)
@@ -49,6 +56,30 @@ def _parse_positive_int(raw: str | None, name: str, default: int) -> int:
     return value
 
 
+def _parse_non_negative_int(raw: str | None, name: str, default: int) -> int:
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid {name} environment value: {raw!r}") from exc
+    if value < 0:
+        raise ValueError(f"{name} must be non-negative, got {value}")
+    return value
+
+
+def parse_bool_env(raw: str | None, default: bool = False, *, name: str = "boolean") -> bool:
+    """Parse an environment variable string into a boolean with explicit validation."""
+    if raw is None or not raw.strip():
+        return default
+    normalized = raw.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"Invalid {name} boolean value: {raw!r}")
+
+
 def _require_non_empty_env(name: str) -> str:
     raw = os.environ.get(name)
     if raw is None or not raw.strip():
@@ -76,11 +107,36 @@ def load_app_config() -> AppConfig:
     if port > 65535:
         raise ValueError(f"PORT must be <= 65535, got {port}")
 
+    max_concurrent_encodes = _parse_positive_int(
+        os.environ.get("MAX_CONCURRENT_ENCODES"),
+        "MAX_CONCURRENT_ENCODES",
+        1,
+    )
+    search_rate_limit_requests = _parse_non_negative_int(
+        os.environ.get("SEARCH_RATE_LIMIT_REQUESTS"),
+        "SEARCH_RATE_LIMIT_REQUESTS",
+        60,
+    )
+    search_rate_limit_window_seconds = _parse_positive_int(
+        os.environ.get("SEARCH_RATE_LIMIT_WINDOW_SECONDS"),
+        "SEARCH_RATE_LIMIT_WINDOW_SECONDS",
+        60,
+    )
+    enable_docs = parse_bool_env(
+        os.environ.get("ENABLE_DOCS"),
+        default=False,
+        name="ENABLE_DOCS",
+    )
+
     return AppConfig(
         db_path=db_path,
         max_text_length=max_text_length,
         host=host,
         port=port,
+        max_concurrent_encodes=max_concurrent_encodes,
+        search_rate_limit_requests=search_rate_limit_requests,
+        search_rate_limit_window_seconds=search_rate_limit_window_seconds,
+        enable_docs=enable_docs,
     )
 
 
@@ -90,6 +146,12 @@ def load_sync_config() -> SyncConfig:
     redmine_url = _require_non_empty_env("REDMINE_URL").rstrip("/")
     if not (redmine_url.startswith("http://") or redmine_url.startswith("https://")):
         raise ValueError("REDMINE_URL must start with http:// or https://")
+    if redmine_url.startswith("http://"):
+        logger.warning(
+            "REDMINE_URL uses plain HTTP (%s); X-Redmine-API-Key will be transmitted "
+            "unencrypted. Use https:// when available.",
+            redmine_url,
+        )
 
     redmine_api_key = _require_non_empty_env("REDMINE_API_KEY")
     raw_project_id = os.environ.get("REDMINE_PROJECT_ID")

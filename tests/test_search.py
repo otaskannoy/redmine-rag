@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -152,3 +154,96 @@ def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="top_k"):
         engine.search("VPN", top_k=0)
+
+
+def test_search_engine_breaks_ties_deterministically_by_ascending_issue_id(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "ties.db"
+    encoder = _KeywordEncoder()
+    engine = SearchEngine(db_path, encoder)
+    vec = encoder.encode_query("VPN")
+
+    init_db(db_path)
+    with contextlib.closing(open_connection(db_path)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=issue_id,
+                        subject=f"VPN {issue_id}",
+                        description="同一スコア比較用",
+                        url=f"https://redmine.example.com/issues/{issue_id}",
+                        updated_on="2026-12-01T00:00:00Z",
+                    ),
+                    vec,
+                )
+                for issue_id in (30, 10, 40, 20)
+            ],
+        )
+
+    assert engine.reload() == 4
+    assert [hit.issue_id for hit in engine.search("VPN", top_k=4)] == [10, 20, 30, 40]
+    assert [hit.issue_id for hit in engine.search("VPN", top_k=2)] == [10, 20]
+
+
+def test_search_engine_limits_concurrent_encodes(tmp_path: Path) -> None:
+    db_path = tmp_path / "sem.db"
+    init_db(db_path)
+    seed_encoder = _KeywordEncoder()
+    with contextlib.closing(open_connection(db_path)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=1,
+                        subject="VPN",
+                        description="test",
+                        url="https://redmine.example.com/issues/1",
+                        updated_on="2026-12-01T00:00:00Z",
+                    ),
+                    seed_encoder.encode_query("VPN"),
+                )
+            ],
+        )
+
+    class _SlowEncoder(_KeywordEncoder):
+        def __init__(self) -> None:
+            self._lock = threading.Lock()
+            self.in_flight = 0
+            self.max_in_flight = 0
+
+        def encode_query(self, text: str) -> npt.NDArray[np.float32]:
+            with self._lock:
+                self.in_flight += 1
+                self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            try:
+                time.sleep(0.05)
+                return self._encode(text)
+            finally:
+                with self._lock:
+                    self.in_flight -= 1
+
+    slow_encoder = _SlowEncoder()
+    engine = SearchEngine(db_path, slow_encoder, max_concurrent_encodes=1)
+    assert engine.reload() == 1
+
+    barrier = threading.Barrier(2)
+
+    def worker() -> None:
+        barrier.wait(timeout=2.0)
+        hits = engine.search("VPN", top_k=1)
+        assert len(hits) == 1
+
+    threads = [threading.Thread(target=worker), threading.Thread(target=worker)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5.0)
+
+    assert slow_encoder.max_in_flight == 1
+
+    with pytest.raises(ValueError, match="max_concurrent_encodes"):
+        SearchEngine(db_path, slow_encoder, max_concurrent_encodes=0)

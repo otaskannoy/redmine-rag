@@ -16,10 +16,13 @@ from redmine_rag.db import (
     count_issues,
     delete_issues,
     get_latest_updated_on,
+    get_sync_state,
     init_db,
     list_issue_ids,
+    list_issue_updated_on,
     load_all_issues,
     open_connection,
+    set_sync_state,
     upsert_issues,
     vector_to_blob,
 )
@@ -45,6 +48,10 @@ def test_init_db_enables_wal_and_creates_table(tmp_path: Path) -> None:
             "SELECT name FROM sqlite_master WHERE type='table' AND name='issues';"
         ).fetchone()
         assert table_row is not None
+        sync_state_row = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='sync_state';"
+        ).fetchone()
+        assert sync_state_row is not None
 
 
 def test_vector_blob_roundtrip_and_validation() -> None:
@@ -61,6 +68,14 @@ def test_vector_blob_roundtrip_and_validation() -> None:
         vector_to_blob(np.zeros((10,), dtype=np.float32))
     with pytest.raises(ValueError, match="bytes"):
         blob_to_vector(b"short")
+
+    for bad_val in (np.nan, np.inf, -np.inf):
+        bad_vec = _unit_vec(0)
+        bad_vec[3] = bad_val
+        with pytest.raises(ValueError, match="finite"):
+            vector_to_blob(bad_vec)
+        with pytest.raises(ValueError, match="non-finite"):
+            blob_to_vector(bad_vec.tobytes())
 
 
 def test_upsert_and_load_all_issues(tmp_path: Path) -> None:
@@ -172,3 +187,46 @@ def test_init_db_migrates_legacy_schema(tmp_path: Path) -> None:
     with contextlib.closing(open_connection(db_path)) as conn:
         cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(issues);").fetchall()}
         assert {"category", "custom_fields_text"}.issubset(cols)
+
+
+def test_sync_state_and_list_issue_updated_on(tmp_path: Path) -> None:
+    db_path = tmp_path / "sync_state.db"
+    init_db(db_path)
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert get_sync_state(conn, "last_successful_sync_at") is None
+        set_sync_state(conn, "last_successful_sync_at", "2026-12-10T00:00:00Z")
+        assert get_sync_state(conn, "last_successful_sync_at") == "2026-12-10T00:00:00Z"
+
+        set_sync_state(conn, "last_successful_sync_at", "2026-12-11T00:00:00Z")
+        assert get_sync_state(conn, "last_successful_sync_at") == "2026-12-11T00:00:00Z"
+
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=101,
+                        subject="A",
+                        description=None,
+                        url="https://redmine.example.com/issues/101",
+                        updated_on="2026-12-01T10:00:00Z",
+                    ),
+                    _unit_vec(1),
+                ),
+                (
+                    IssueRecord(
+                        id=102,
+                        subject="B",
+                        description=None,
+                        url="https://redmine.example.com/issues/102",
+                        updated_on="2026-12-02T12:00:00Z",
+                    ),
+                    _unit_vec(2),
+                ),
+            ],
+        )
+        assert list_issue_updated_on(conn) == {
+            101: "2026-12-01T10:00:00Z",
+            102: "2026-12-02T12:00:00Z",
+        }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import logging
 import sqlite3
 import sys
 from collections.abc import Callable, Sequence
@@ -20,9 +21,12 @@ from redmine_rag.db import (
     count_issues,
     delete_issues,
     get_latest_updated_on,
+    get_sync_state,
     init_db,
     list_issue_ids,
+    list_issue_updated_on,
     open_connection,
+    set_sync_state,
     upsert_issues,
 )
 from redmine_rag.embedding import (
@@ -37,6 +41,8 @@ from redmine_rag.embedding import (
 from redmine_rag.redmine import RedmineAPIError, RedmineClient, RedmineIssue, parse_iso_datetime
 
 SyncMode = Literal["incremental", "full", "prune"]
+SYNC_STATE_LAST_SUCCESS_KEY = "last_successful_sync_at"
+logger = logging.getLogger(__name__)
 
 
 class ReloadError(RuntimeError):
@@ -54,6 +60,7 @@ class SyncSummary:
     total_in_db: int
     reloaded_issues: int | None
     skipped_private: int = 0
+    skipped_unchanged: int = 0
 
 
 def trigger_reload(
@@ -104,6 +111,9 @@ def sync_issues(
     custom_field_names: Sequence[str] = DEFAULT_CUSTOM_FIELDS,
     reload_url: str | None = None,
     allow_empty_prune: bool = False,
+    max_prune_ratio: float = 0.5,
+    force_prune: bool = False,
+    force_reembed: bool = False,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
     reload_transport: httpx.BaseTransport | None = None,
     on_progress: Callable[[int, int], None] | None = None,
@@ -119,16 +129,22 @@ def sync_issues(
         raise ValueError(f"embed_batch_size must be positive, got {embed_batch_size}")
     if commit_chunk_size <= 0:
         raise ValueError(f"commit_chunk_size must be positive, got {commit_chunk_size}")
+    if not (0.0 <= max_prune_ratio <= 1.0):
+        raise ValueError(
+            f"max_prune_ratio must be between 0.0 and 1.0, got {max_prune_ratio}"
+        )
 
     init_db(db_path)
+    sync_started_at = now_fn().astimezone(UTC)
     lookback_cutoff = (
-        now_fn().astimezone(UTC) - timedelta(days=lookback_days) if lookback_days > 0 else None
+        sync_started_at - timedelta(days=lookback_days) if lookback_days > 0 else None
     )
 
     fetched = 0
     upserted = 0
     deleted = 0
     skipped_private = 0
+    skipped_unchanged = 0
     active_encoder = encoder
 
     def _flush_chunk(
@@ -171,61 +187,103 @@ def sync_issues(
         ]
         return upsert_issues(conn_obj, items)
 
-    with contextlib.closing(open_connection(db_path)) as conn:
-        if mode in ("incremental", "full"):
-            if mode == "incremental":
-                latest = get_latest_updated_on(conn)
-                if latest is not None:
-                    updated_since: datetime | None = parse_iso_datetime(latest) - timedelta(
-                        minutes=margin_minutes
-                    )
+    try:
+        with contextlib.closing(open_connection(db_path)) as conn:
+            if mode in ("incremental", "full"):
+                existing_updated_on: dict[int, str] | None = None
+                if mode == "incremental":
+                    saved_cursor = get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY)
+                    if saved_cursor is not None:
+                        updated_since: datetime | None = parse_iso_datetime(
+                            saved_cursor
+                        ) - timedelta(minutes=margin_minutes)
+                    else:
+                        latest = get_latest_updated_on(conn)
+                        if latest is not None:
+                            effective_dt = min(parse_iso_datetime(latest), sync_started_at)
+                            updated_since = effective_dt - timedelta(minutes=margin_minutes)
+                        else:
+                            updated_since = lookback_cutoff
                 else:
                     updated_since = lookback_cutoff
-            else:
-                updated_since = lookback_cutoff
+                    if not force_reembed:
+                        existing_updated_on = list_issue_updated_on(conn)
 
-            chunk: list[RedmineIssue] = []
-            private_ids_to_delete: list[int] = []
-            for issue in client.iter_issues(
-                updated_since=updated_since,
-                page_size=page_size,
-                project_id=project_id,
-            ):
-                fetched += 1
-                if issue.is_private:
-                    skipped_private += 1
-                    private_ids_to_delete.append(issue.id)
-                    continue
-                chunk.append(issue)
-                if len(chunk) >= commit_chunk_size:
+                chunk: list[RedmineIssue] = []
+                for issue in client.iter_issues(
+                    updated_since=updated_since,
+                    page_size=page_size,
+                    project_id=project_id,
+                ):
+                    fetched += 1
+                    if issue.is_private:
+                        skipped_private += 1
+                        deleted += delete_issues(conn, (issue.id,))
+                        continue
+                    if (
+                        existing_updated_on is not None
+                        and existing_updated_on.get(issue.id) == issue.updated_on
+                    ):
+                        skipped_unchanged += 1
+                        continue
+                    chunk.append(issue)
+                    if len(chunk) >= commit_chunk_size:
+                        upserted += _flush_chunk(conn, chunk)
+                        chunk.clear()
+                        if on_progress is not None:
+                            on_progress(fetched, upserted)
+                if chunk:
                     upserted += _flush_chunk(conn, chunk)
-                    chunk.clear()
                     if on_progress is not None:
                         on_progress(fetched, upserted)
-            if chunk:
-                upserted += _flush_chunk(conn, chunk)
-                if on_progress is not None:
-                    on_progress(fetched, upserted)
-            if private_ids_to_delete:
-                deleted += delete_issues(conn, private_ids_to_delete)
 
-        if mode == "prune" or prune:
-            remote_ids = client.fetch_all_issue_ids(
-                updated_since=lookback_cutoff,
-                page_size=page_size,
-                project_id=project_id,
-                exclude_private=True,
-            )
-            local_ids = list_issue_ids(conn)
-            if not remote_ids and local_ids and not allow_empty_prune:
-                raise RedmineAPIError(
-                    "Refusing to prune all local issues because Redmine returned 0 issues "
-                    "(pass --allow-empty-prune to override)"
+                set_sync_state(
+                    conn,
+                    SYNC_STATE_LAST_SUCCESS_KEY,
+                    sync_started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 )
-            stale_ids = local_ids - remote_ids
-            deleted += delete_issues(conn, stale_ids)
 
-        total_in_db = count_issues(conn)
+            if mode == "prune" or prune:
+                remote_ids = client.fetch_all_issue_ids(
+                    updated_since=lookback_cutoff,
+                    page_size=page_size,
+                    project_id=project_id,
+                    exclude_private=True,
+                )
+                local_ids = list_issue_ids(conn)
+                if not remote_ids and local_ids and not allow_empty_prune:
+                    raise RedmineAPIError(
+                        "Refusing to prune all local issues because Redmine returned 0 issues "
+                        "(pass --allow-empty-prune to override)"
+                    )
+                stale_ids = local_ids - remote_ids
+                if (
+                    local_ids
+                    and stale_ids
+                    and not force_prune
+                    and not (allow_empty_prune and not remote_ids)
+                ):
+                    delete_ratio = len(stale_ids) / len(local_ids)
+                    if delete_ratio > max_prune_ratio:
+                        raise RedmineAPIError(
+                            f"Refusing to prune {len(stale_ids)}/{len(local_ids)} local issues "
+                            f"({delete_ratio:.1%} > max_prune_ratio={max_prune_ratio:.1%}); "
+                            "pass --force-prune to override"
+                        )
+                deleted += delete_issues(conn, stale_ids)
+
+            total_in_db = count_issues(conn)
+    except Exception:
+        if deleted > 0 and reload_url is not None:
+            try:
+                trigger_reload(reload_url, transport=reload_transport)
+            except Exception as reload_exc:
+                logger.warning(
+                    "Best-effort reload after partial failure with %d deletion(s) failed: %s",
+                    deleted,
+                    reload_exc,
+                )
+        raise
 
     reloaded_issues: int | None = None
     if reload_url is not None:
@@ -239,6 +297,7 @@ def sync_issues(
         total_in_db=total_in_db,
         reloaded_issues=reloaded_issues,
         skipped_private=skipped_private,
+        skipped_unchanged=skipped_unchanged,
     )
 
 
@@ -328,6 +387,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Redmine側の該当件数が0件でもローカル全削除を許可する",
     )
+    parser.add_argument(
+        "--max-prune-ratio",
+        type=float,
+        default=0.5,
+        help="prune時に一括削除を許可するローカル件数比率の上限（0.0〜1.0、既定: 0.5）",
+    )
+    parser.add_argument(
+        "--force-prune",
+        action="store_true",
+        help="--max-prune-ratio を超える大量削除を許可する",
+    )
+    parser.add_argument(
+        "--force-reembed",
+        action="store_true",
+        help="full同期時に updated_on が一致する既存チケットも再エンベディングする",
+    )
     return parser.parse_args(argv)
 
 
@@ -367,14 +442,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             custom_field_names=custom_field_names,
             reload_url=reload_url,
             allow_empty_prune=args.allow_empty_prune,
+            max_prune_ratio=args.max_prune_ratio,
+            force_prune=args.force_prune,
+            force_reembed=args.force_reembed,
             on_progress=_print_progress,
         )
 
     print(
         f"Sync completed (mode={summary.mode}): fetched={summary.fetched}, "
         f"upserted={summary.upserted}, skipped_private={summary.skipped_private}, "
-        f"deleted={summary.deleted}, total_in_db={summary.total_in_db}, "
-        f"reloaded_issues={summary.reloaded_issues}"
+        f"skipped_unchanged={summary.skipped_unchanged}, deleted={summary.deleted}, "
+        f"total_in_db={summary.total_in_db}, reloaded_issues={summary.reloaded_issues}"
     )
     return 0
 

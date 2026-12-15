@@ -34,6 +34,11 @@ data/
 logs/
 *.log
 
+# WinSW deployment binaries, local service config, and Hugging Face cache
+redmine-rag-service.exe
+redmine-rag-service.xml
+cache/
+
 # OS & editor files
 Thumbs.db
 .DS_Store

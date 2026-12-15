@@ -105,17 +105,23 @@ class SearchEngine:
         *,
         max_text_length: int = DEFAULT_MAX_TEXT_LENGTH,
         snippet_length: int = 200,
+        max_concurrent_encodes: int = 1,
     ) -> None:
         if max_text_length <= 0:
             raise ValueError(f"max_text_length must be positive, got {max_text_length}")
         if snippet_length <= 0:
             raise ValueError(f"snippet_length must be positive, got {snippet_length}")
+        if max_concurrent_encodes <= 0:
+            raise ValueError(
+                f"max_concurrent_encodes must be positive, got {max_concurrent_encodes}"
+            )
 
         self._db_path = db_path
         self._encoder = encoder
         self._max_text_length = max_text_length
         self._snippet_length = snippet_length
         self._reload_lock = threading.Lock()
+        self._encode_semaphore = threading.Semaphore(max_concurrent_encodes)
         self._snapshot = IndexSnapshot(
             issues=(),
             vectors=np.empty((0, EMBEDDING_DIM), dtype=np.float32),
@@ -184,16 +190,15 @@ class SearchEngine:
             target_vectors = snapshot.vectors
 
         formatted_query = build_query_text(query, self._max_text_length)
-        query_vec = self._encoder.encode_query(formatted_query)
+        with self._encode_semaphore:
+            query_vec = self._encoder.encode_query(formatted_query)
         scores = target_vectors @ query_vec
 
         total = len(candidate_indices)
         k = min(top_k, total)
-        if k == total:
-            ranked_local = np.argsort(scores)[::-1]
-        else:
-            candidates = np.argpartition(scores, -k)[-k:]
-            ranked_local = candidates[np.argsort(scores[candidates])[::-1]]
+        # snapshot.issues is ordered by id ASC (preserved by candidate_indices),
+        # so a stable sort on -scores breaks equal-score ties by ascending issue_id.
+        ranked_local = np.argsort(-scores, kind="stable")[:k]
 
         hits: list[SearchHit] = []
         for raw_local_idx in ranked_local:
