@@ -88,6 +88,9 @@
 - `DB_PATH`: SQLiteファイルのパス
 - `MAX_TEXT_LENGTH`: 埋め込み対象テキストの最大文字数（既定 4000）
 - `HOST` / `PORT`: APIサーバーの待ち受け（既定 0.0.0.0 / 8000）
+- `MAX_CONCURRENT_ENCODES`: `POST /search` クエリ推論の同時実行数上限（既定 1）
+- `SEARCH_RATE_LIMIT_REQUESTS` / `SEARCH_RATE_LIMIT_WINDOW_SECONDS`: 送信元IPごとの検索レート制限回数とウィンドウ秒数（既定 60回 / 60秒、`0` で制限無効）
+- `ENABLE_DOCS`: Swagger `/docs`・`/redoc`・`/openapi.json` の有効化（既定 `false`）
 
 .env ファイルは作成・読み込み禁止。設定項目は .env.example のみに定義すること。
 

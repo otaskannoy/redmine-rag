@@ -368,3 +368,28 @@
 - 次の作業と担当：
   1. メンテナー：本変更（PR）を確認・マージし、必要に応じて GitHub Issue #1 へコメント・クローズする（残る低優先 minor 項目＝`prune` 時の必要フィールド限定、5年超期限切れ整理、カスタムフィールド表示パーサ改善、HFモデル `revision` 固定は別Issueまたは後続判断）。
   2. メンテナー：HX90 実機（PowerShell）での導入・7日分疎通同期・実機ベンチマーク・WinSW/タスクスケジューラ配備を実施する。
+
+## 20261216-pr2d4c
+
+- 日時：2026-12-16 07:55 +09:00
+- 担当：メンテナー（人）、AI（PR #2 レビュー軽微指摘のドキュメント反映）
+- テーマ：PR #2 レビューコメント（軽微な指摘）へのドキュメント追記
+- 課題：issue-1-review-fixes
+- 確認した統合先のコミット：916b91a（ローカル `fix/issue-1-review-fixes`）
+- 前提・参照：[20261216-r7m2k9](devlog-0001.md#20261216-r7m2k9)、[GitHub PR #2](https://github.com/otaskannoy/redmine-rag/pull/2#issuecomment-7752491803)
+- 引継ぎ：PR #2 へのレビューで「マージ可」および軽微なドキュメント追記提案を受け、新規環境変数（`MAX_CONCURRENT_ENCODES`、`SEARCH_RATE_LIMIT_*`、`ENABLE_DOCS`）の [.env.example](../../.env.example)・[README.md](../../README.md)・[docs/design.md](../design.md) への追記と、`--force-reembed` の使用条件補足を反映済み。
+
+### [FACT] PR #2 レビュー指摘の反映内容
+
+- 更新ファイル：
+  - [.env.example](../../.env.example)：`MAX_CONCURRENT_ENCODES=1`、`SEARCH_RATE_LIMIT_REQUESTS=60`、`SEARCH_RATE_LIMIT_WINDOW_SECONDS=60`、`ENABLE_DOCS=false` を追記
+  - [README.md](../../README.md)：新規環境変数一覧および `REDMINE_CUSTOM_FIELDS`・`MAX_TEXT_LENGTH`・モデル変更時に `--force-reembed` が必要な旨を明記
+  - [docs/design.md](../design.md)：セクション 6.2 に上記4環境変数を同期追記
+- 備考：レビューで確認された「`sync_state` カーソル保存後に `prune` を行う順序」については、差分取得自体は完了済みで取りこぼしにはならないため現状仕様のまま維持。
+
+### [OPEN] PR #2 のマージおよび HX90 実機導入
+
+- 確認済みの範囲：PR #2 の軽微な指摘反映とチェック完了。
+- 次の作業と担当：
+  1. メンテナー：[PR #2](https://github.com/otaskannoy/redmine-rag/pull/2) をマージする。
+  2. メンテナー：HX90 実機導入を実施する（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
