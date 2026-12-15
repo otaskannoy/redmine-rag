@@ -115,3 +115,37 @@
 - 確認済みの範囲：開発機（WSL2）での実モデル疎通および参考値計測は完了。HX90 実機（Windows 11）での計測は未実施。
 - 次の作業と担当：
   1. メンテナー：HX90 実機（Windows 11）で `uv sync` 後、`uv run redmine-rag-bench` を実行して 1クエリレイテンシ・11,000件推定所要時間を実測する（[docs/design.md](../design.md) セクション5.2）。
+
+## 20261215-p2f8k1
+
+- 日時：2026-12-15 21:07 +09:00
+- 担当：メンテナー（人）、AI（フェーズ2実装・テスト・検証）
+- テーマ：フェーズ2（SQLite・ダミーデータ投入・FastAPI・HTML/JS UI）の実装と単体/APIテスト
+- 課題：phase-2-api-ui
+- 確認した統合先のコミット：83d2b3a（ローカル `main`、`origin/main` は `a9b0e63`）
+- 前提・参照：[20261215-b3m9x5](devlog-0001.md#20261215-b3m9x5)、[docs/design.md](../design.md)
+- 引継ぎ：フェーズ2一式（SQLite WAL + `issues` テーブル、ダミー投入コマンド、FastAPI `/search`・`/admin/reload`・`/health`、素のHTML/JS UI、単体・APIテスト）を実装し、`pytest`（46件）・`ruff`・`mypy` 全通過を確認済み。未コミット状態で残しているため、確認・コミット後にブラウザでの手動UI確認やフェーズ3（Redmine同期バッチ・WinSW設定XML）へ進める。
+
+### [FACT] フェーズ2の実装内容と検証結果
+
+- 実装・更新ファイル：
+  - 設定・DB・検索：[src/redmine_rag/config.py](../../src/redmine_rag/config.py)、[src/redmine_rag/db.py](../../src/redmine_rag/db.py)、[src/redmine_rag/search.py](../../src/redmine_rag/search.py)
+  - API・UI：[src/redmine_rag/api.py](../../src/redmine_rag/api.py)、[src/redmine_rag/static/index.html](../../src/redmine_rag/static/index.html)
+  - ダミーデータ投入：[src/redmine_rag/seed.py](../../src/redmine_rag/seed.py)、[scripts/seed_dummy_data.py](../../scripts/seed_dummy_data.py)
+  - パッケージ定義：[pyproject.toml](../../pyproject.toml)（`redmine-rag-seed`、`redmine-rag-server` を追加し `uv sync --offline` で反映）
+  - テスト：[tests/test_config.py](../../tests/test_config.py)、[tests/test_db.py](../../tests/test_db.py)、[tests/test_search.py](../../tests/test_search.py)、[tests/test_api.py](../../tests/test_api.py)、[tests/test_seed.py](../../tests/test_seed.py)
+- 実行済み検証（最終編集後に実施）：
+  - `uv run pytest -v`：`46 passed in 14.22s`（`/health`、`/search`、`/admin/reload` の `127.0.0.1` / `::1` 許可・その他 `403`、SQLite WAL・UPSERT・アトミックリロード、UI配信、ダミー投入を含む全46件。ただし API/検索テストは高速化のためフェイクエンコーダ使用）。
+  - `uv run ruff check .`：`All checks passed!`（終了コード 0）。
+  - `uv run mypy src tests scripts`：`Success: no issues found in 17 source files`（終了コード 0）。
+- 未実施・未確認の範囲：
+  - ブラウザ実画面での手動UI操作確認（`uv run redmine-rag-seed` ＋ `uv run redmine-rag-server`）。
+  - フェーズ3（Redmine REST API 同期・差分更新バッチ、WinSW XMLテンプレート）。
+
+### [OPEN] 手動UI確認・HX90実機計測・フェーズ3着手
+
+- 確認済みの範囲：フェーズ2の自動テスト（フェイクエンコーダ使用）・Linter・型チェック全通過。
+- 次の作業と担当：
+  1. メンテナー：必要に応じ `uv run redmine-rag-seed` と `uv run redmine-rag-server` でブラウザ上の検索UIを手動確認する。
+  2. メンテナー：HX90 実機（Windows 11）で `uv run redmine-rag-bench` を実行し、本番実測値を取得する（[docs/design.md](../design.md) セクション5.2）。
+  3. メンテナー／AI：フェーズ3（Redmine REST API 同期・差分更新バッチ、WinSW用XMLテンプレート）の実装に進む。

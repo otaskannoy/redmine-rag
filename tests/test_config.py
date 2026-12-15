@@ -1,0 +1,54 @@
+"""Unit tests for redmine_rag.config."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from redmine_rag.config import load_app_config
+from redmine_rag.embedding import DEFAULT_MAX_TEXT_LENGTH
+
+
+def test_load_app_config_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("DB_PATH", "MAX_TEXT_LENGTH", "HOST", "PORT"):
+        monkeypatch.delenv(name, raising=False)
+
+    cfg = load_app_config()
+    assert cfg.db_path == Path("./data/redmine_rag.db")
+    assert cfg.max_text_length == DEFAULT_MAX_TEXT_LENGTH
+    assert cfg.host == "0.0.0.0"
+    assert cfg.port == 8000
+
+
+def test_load_app_config_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DB_PATH", "/tmp/custom_issues.db")
+    monkeypatch.setenv("MAX_TEXT_LENGTH", "2500")
+    monkeypatch.setenv("HOST", "127.0.0.1")
+    monkeypatch.setenv("PORT", "9090")
+
+    cfg = load_app_config()
+    assert cfg.db_path == Path("/tmp/custom_issues.db")
+    assert cfg.max_text_length == 2500
+    assert cfg.host == "127.0.0.1"
+    assert cfg.port == 9090
+
+
+@pytest.mark.parametrize("bad_port", ["0", "-1", "70000", "abc"])
+def test_load_app_config_rejects_invalid_port(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_port: str,
+) -> None:
+    monkeypatch.setenv("PORT", bad_port)
+    with pytest.raises(ValueError, match="PORT"):
+        load_app_config()
+
+
+@pytest.mark.parametrize("bad_len", ["0", "-10", "xyz"])
+def test_load_app_config_rejects_invalid_max_text_length(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_len: str,
+) -> None:
+    monkeypatch.setenv("MAX_TEXT_LENGTH", bad_len)
+    with pytest.raises(ValueError, match="MAX_TEXT_LENGTH"):
+        load_app_config()

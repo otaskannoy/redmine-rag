@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Redmine 類似チケット検索</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #d1d5db;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --error-bg: #fef2f2;
+      --error-text: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 880px;
+      margin: 32px auto;
+      padding: 0 16px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 {
+      font-size: 1.5rem;
+      margin: 0;
+    }
+    .badge {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font: inherit;
+      resize: vertical;
+    }
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .controls-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    select, button {
+      font: inherit;
+      border-radius: 6px;
+    }
+    select {
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    button {
+      padding: 8px 20px;
+      border: none;
+      background: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    .status {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .error {
+      background: var(--error-bg);
+      color: var(--error-text);
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      padding: 12px;
+      margin-bottom: 16px;
+    }
+    .result-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin-bottom: 12px;
+    }
+    .result-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .result-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .result-title:hover {
+      text-decoration: underline;
+    }
+    .result-meta {
+      font-size: 0.85rem;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .result-snippet {
+      margin: 6px 0 0;
+      font-size: 0.92rem;
+      color: #374151;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Redmine 類似チケット検索</h1>
+      <span id="health-badge" class="badge">インデックス状態を確認中...</span>
+    </header>
+
+    <section class="card">
+      <form id="search-form">
+        <label for="query-input">問い合わせ内容</label>
+        <textarea
+          id="query-input"
+          name="query"
+          placeholder="例: VPNに接続しようとすると証明書エラーが出てつながらない"
+          required
+        ></textarea>
+        <div class="controls">
+          <div class="controls-left">
+            <label for="topk-select" style="margin: 0; font-weight: normal;">表示件数:</label>
+            <select id="topk-select" name="top_k">
+              <option value="5" selected>5件</option>
+              <option value="10">10件</option>
+              <option value="20">20件</option>
+            </select>
+            <span>（Ctrl+Enter で検索）</span>
+          </div>
+          <button id="submit-btn" type="submit">類似チケットを検索</button>
+        </div>
+      </form>
+    </section>
+
+    <div id="status-text" class="status" hidden></div>
+    <div id="error-box" class="error" hidden></div>
+    <section id="results-container" aria-live="polite"></section>
+  </main>
+
+  <script>
+    const healthBadge = document.getElementById("health-badge");
+    const searchForm = document.getElementById("search-form");
+    const queryInput = document.getElementById("query-input");
+    const topKSelect = document.getElementById("topk-select");
+    const submitBtn = document.getElementById("submit-btn");
+    const statusText = document.getElementById("status-text");
+    const errorBox = document.getElementById("error-box");
+    const resultsContainer = document.getElementById("results-container");
+
+    function isSafeHttpUrl(rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    }
+
+    async function refreshHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) {
+          throw new Error("HTTP " + res.status);
+        }
+        const data = await res.json();
+        healthBadge.textContent = "登録チケット: " + data.issues + " 件";
+      } catch {
+        healthBadge.textContent = "インデックス状態: 取得失敗";
+      }
+    }
+
+    function clearNode(node) {
+      while (node.firstChild) {
+        node.removeChild(node.firstChild);
+      }
+    }
+
+    function renderResults(items) {
+      clearNode(resultsContainer);
+      if (!items.length) {
+        statusText.textContent = "一致するチケットが見つかりませんでした。";
+        statusText.hidden = false;
+        return;
+      }
+      statusText.textContent = "上位 " + items.length + " 件を表示しています。";
+      statusText.hidden = false;
+
+      for (const item of items) {
+        const article = document.createElement("article");
+        article.className = "result-item";
+
+        const header = document.createElement("div");
+        header.className = "result-header";
+
+        const titleText = "#" + item.issue_id + " " + item.title;
+        if (isSafeHttpUrl(item.url)) {
+          const link = document.createElement("a");
+          link.className = "result-title";
+          link.href = item.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = titleText;
+          header.appendChild(link);
+        } else {
+          const span = document.createElement("span");
+          span.className = "result-title";
+          span.textContent = titleText;
+          header.appendChild(span);
+        }
+
+        const meta = document.createElement("span");
+        meta.className = "result-meta";
+        meta.textContent =
+          "類似度: " + Number(item.score).toFixed(3) + " / 更新: " + item.updated_on;
+        header.appendChild(meta);
+        article.appendChild(header);
+
+        if (item.snippet) {
+          const snippet = document.createElement("p");
+          snippet.className = "result-snippet";
+          snippet.textContent = item.snippet;
+          article.appendChild(snippet);
+        }
+
+        resultsContainer.appendChild(article);
+      }
+    }
+
+    async function runSearch() {
+      const query = queryInput.value.trim();
+      if (!query) {
+        errorBox.textContent = "問い合わせ内容を入力してください。";
+        errorBox.hidden = false;
+        return;
+      }
+
+      errorBox.hidden = true;
+      statusText.textContent = "検索中...";
+      statusText.hidden = false;
+      submitBtn.disabled = true;
+
+      try {
+        const res = await fetch("/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: query,
+            top_k: Number(topKSelect.value),
+          }),
+        });
+        if (!res.ok) {
+          throw new Error("検索に失敗しました (HTTP " + res.status + ")");
+        }
+        const data = await res.json();
+        renderResults(Array.isArray(data.results) ? data.results : []);
+      } catch (err) {
+        clearNode(resultsContainer);
+        statusText.hidden = true;
+        errorBox.textContent = err instanceof Error ? err.message : "検索に失敗しました。";
+        errorBox.hidden = false;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    searchForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void runSearch();
+    });
+
+    queryInput.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        void runSearch();
+      }
+    });
+
+    void refreshHealth();
+  </script>
+</body>
+</html>

@@ -1,0 +1,138 @@
+"""SQLite storage helpers for Redmine issues and float32 embedding blobs."""
+
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
+
+from redmine_rag.embedding import EMBEDDING_DIM
+
+VECTOR_BYTES = EMBEDDING_DIM * 4
+
+CREATE_ISSUES_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS issues (
+    id INTEGER PRIMARY KEY,
+    subject TEXT NOT NULL,
+    description TEXT,
+    url TEXT NOT NULL,
+    updated_on TEXT NOT NULL,
+    vector BLOB NOT NULL
+);
+"""
+
+_UPSERT_ISSUE_SQL = """
+INSERT INTO issues (id, subject, description, url, updated_on, vector)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+    subject = excluded.subject,
+    description = excluded.description,
+    url = excluded.url,
+    updated_on = excluded.updated_on,
+    vector = excluded.vector;
+"""
+
+
+@dataclass(frozen=True)
+class IssueRecord:
+    """Stored Redmine issue metadata."""
+
+    id: int
+    subject: str
+    description: str | None
+    url: str
+    updated_on: str
+
+
+def open_connection(db_path: Path) -> sqlite3.Connection:
+    """Open a SQLite connection configured with WAL mode and busy_timeout."""
+    if str(db_path) != ":memory:":
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    return conn
+
+
+def init_db(db_path: Path) -> None:
+    """Create the issues table if it does not yet exist."""
+    with contextlib.closing(open_connection(db_path)) as conn, conn:
+        conn.execute(CREATE_ISSUES_TABLE_SQL)
+
+
+def vector_to_blob(vector: npt.NDArray[np.float32]) -> bytes:
+    """Convert a 768-dim float32 vector to raw bytes for SQLite BLOB storage."""
+    arr = np.asarray(vector, dtype=np.float32)
+    if arr.shape != (EMBEDDING_DIM,):
+        raise ValueError(f"Expected vector shape ({EMBEDDING_DIM},), got {arr.shape}")
+    return arr.tobytes()
+
+
+def blob_to_vector(blob: bytes) -> npt.NDArray[np.float32]:
+    """Decode raw SQLite BLOB bytes back into a writable 768-dim float32 array."""
+    if len(blob) != VECTOR_BYTES:
+        raise ValueError(f"Expected {VECTOR_BYTES} vector bytes, got {len(blob)}")
+    return np.frombuffer(blob, dtype=np.float32).copy()
+
+
+def upsert_issues(
+    conn: sqlite3.Connection,
+    items: Sequence[tuple[IssueRecord, npt.NDArray[np.float32]]],
+) -> int:
+    """Insert or update issues and their vectors in a single transaction."""
+    if not items:
+        return 0
+    rows = [
+        (
+            record.id,
+            record.subject,
+            record.description,
+            record.url,
+            record.updated_on,
+            vector_to_blob(vector),
+        )
+        for record, vector in items
+    ]
+    with conn:
+        conn.executemany(_UPSERT_ISSUE_SQL, rows)
+    return len(rows)
+
+
+def load_all_issues(
+    conn: sqlite3.Connection,
+) -> tuple[list[IssueRecord], npt.NDArray[np.float32]]:
+    """Load all stored issues and stack their vectors into a (N, 768) float32 matrix."""
+    rows = conn.execute(
+        "SELECT id, subject, description, url, updated_on, vector FROM issues ORDER BY id ASC"
+    ).fetchall()
+    if not rows:
+        return [], np.empty((0, EMBEDDING_DIM), dtype=np.float32)
+
+    records: list[IssueRecord] = []
+    vectors: list[npt.NDArray[np.float32]] = []
+    for row in rows:
+        records.append(
+            IssueRecord(
+                id=int(row["id"]),
+                subject=str(row["subject"]),
+                description=str(row["description"]) if row["description"] is not None else None,
+                url=str(row["url"]),
+                updated_on=str(row["updated_on"]),
+            )
+        )
+        vectors.append(blob_to_vector(bytes(row["vector"])))
+
+    matrix = np.vstack(vectors).astype(np.float32, copy=False)
+    return records, matrix
+
+
+def count_issues(conn: sqlite3.Connection) -> int:
+    """Return total stored issue count."""
+    row = conn.execute("SELECT COUNT(*) FROM issues").fetchone()
+    return int(row[0]) if row is not None else 0
