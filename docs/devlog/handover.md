@@ -1,8 +1,8 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-15
-- 自分のログの反映済み位置：[20261215-v7n2q4（WSLでのuv環境構築・全検証通過・README追記）](devlog-0001.md#20261215-v7n2q4)
+- 自分のログの反映済み位置：[20261215-b3m9x5（開発機WSL2でのruri-v3-310m参考ベンチマーク計測）](devlog-0001.md#20261215-b3m9x5)
 
 ## 進行中の作業
 
-- `phase-1-benchmark` WSL で `uv sync`（CPython 3.12.16 / `torch 2.15.0+cpu`）・`uv run pytest -v`（24件通過）・`uv run ruff check .`・`uv run mypy src tests scripts` すべて通過完了。残タスクは HX90 実機での `uv run redmine-rag-bench` 実測。[セッション記録](devlog-0001.md#20261215-v7n2q4)
+- `phase-1-benchmark` 開発機（WSL2 / Core Ultra 7 155H）での実モデル疎通・参考ベンチマーク完了（クエリ推論 mean `116.0 ms` ＋ 1.1万件行列積検索 mean `5.09 ms`、文書100件 `285.22 s` / 1.1万件換算 `522分54.7秒`）。残タスクは HX90 実機での正式ベンチマーク計測（`docs/design.md` セクション5.2）。フェーズ2（SQLite・FastAPI・UI）への着手準備完了。[セッション記録](devlog-0001.md#20261215-b3m9x5)

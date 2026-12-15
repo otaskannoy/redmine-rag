@@ -79,3 +79,39 @@
 - 確認済みの範囲：WSL 上で `uv sync`・`pytest`（24件全通過）・`ruff check .`・`mypy src tests scripts` の全チェック通過を確認済み。
 - 次の作業と担当：
   1. メンテナー：HX90 実機（Windows 11）で `uv sync` 後、`uv run redmine-rag-bench` を実行して 1クエリレイテンシ・11,000件推定所要時間を実測する（[docs/design.md](../design.md) セクション5.2）。
+
+## 20261215-b3m9x5
+
+- 日時：2026-12-15 21:00 +09:00
+- 担当：メンテナー（人）、AI（ベンチマーク実行・結果記録）
+- テーマ：開発機（WSL2 / Core Ultra 7 155H）での ruri-v3-310m 実モデル疎通・参考ベンチマーク計測
+- 課題：phase-1-benchmark
+- 確認した統合先のコミット：85a351e（ローカル `main`、`origin/main` は `a9b0e63`）
+- 前提・参照：[20261215-v7n2q4](devlog-0001.md#20261215-v7n2q4)、[docs/design.md](../design.md)
+- 引継ぎ：開発機（WSL2）での実モデル疎通と参考値計測が完了。検索レイテンシは合計約121msと十分高速。11,000件バッチ推定は合成長文1/3混在条件で約8時間43分となったため、HX90実機での本計測時に `max_text_length`（2000 vs 4000）や必要に応じた ONNX Runtime 化を比較検討できる状態。
+
+### [FACT] 開発機（WSL2）での cl-nagoya/ruri-v3-310m ベンチマーク実測結果（参考値）
+
+- 実行コマンド：`/home/plk/.local/bin/uv run redmine-rag-bench --num-docs 100 --num-queries 20 --total-issues 11000 --json-out /tmp/bench_wsl.json`（終了コード 0、所要時間 6m20s）
+- 実行環境（開発機・参考値であり HX90 本番実測ではない）：
+  - OS / CPU：`Linux 6.18.58.1-microsoft-standard-WSL2 (x86_64) / logical_cpus=22`（FMV Note U / Core Ultra 7 155H）
+  - Python / Torch：`3.12.16 / threads=11`（`torch 2.15.0+cpu`、`sentence-transformers 6.3.0`、`transformers 5.27.1`）
+  - モデル設定：`cl-nagoya/ruri-v3-310m (device=cpu, batch_size=16, max_text_length=4000)`
+- 計測値：
+  - モデル読込：`89.97 s`（初回 1.26GB ダウンロード込み）、`warmup: 0.10 s`
+  - 文書埋め込み：`100 件 -> 285.22 s (0.35 docs/s, 2852.2 ms/doc)`（※合成サンプルの1/3が4,000文字上限のログ付き長文）
+  - 全件推定時間：`11,000 件 -> 31374.7 s (522分54.7秒)`（約8時間43分）
+  - ベクトル検証：`shape=(100, 768), dtype=float32, mean_l2_norm=1.000000`
+  - クエリ推論（20回）：`mean=116.0 ms, p50=112.8 ms, p95=136.8 ms (min=98.8, max=141.4)`
+  - 行列積検索（11,000件, `top_k=5`）：`mean=5.09 ms, p50=3.69 ms, p95=10.45 ms (min=2.17, max=20.35)`
+
+### [PROPOSAL] 初期バッチ時間短縮の検証候補（未承認）
+
+- 理由：検索レイテンシ（クエリ推論 mean 116.0 ms ＋ 行列積検索 mean 5.09 ms）は十分高速である一方、長文混在時のバッチ推定時間は約8時間43分となったため。
+- 確認方法：HX90 実機での本計測時に、`MAX_TEXT_LENGTH` の短縮（例: `2000` vs `4000`）や `--threads` 調整、必要に応じて `sentence-transformers` の ONNX Runtime バックエンドを比較計測する。
+
+### [OPEN] HX90実機ベンチマーク
+
+- 確認済みの範囲：開発機（WSL2）での実モデル疎通および参考値計測は完了。HX90 実機（Windows 11）での計測は未実施。
+- 次の作業と担当：
+  1. メンテナー：HX90 実機（Windows 11）で `uv sync` 後、`uv run redmine-rag-bench` を実行して 1クエリレイテンシ・11,000件推定所要時間を実測する（[docs/design.md](../design.md) セクション5.2）。
