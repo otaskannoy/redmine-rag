@@ -1,0 +1,160 @@
+"""Unit tests for redmine_rag.redmine."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from redmine_rag.redmine import (
+    RedmineAPIError,
+    RedmineClient,
+    format_redmine_since,
+    parse_iso_datetime,
+)
+
+
+def test_iso_datetime_helpers() -> None:
+    dt = parse_iso_datetime("2026-12-15T12:30:00Z")
+    assert dt == datetime(2026, 12, 15, 12, 30, 0, tzinfo=UTC)
+    assert format_redmine_since(dt) == ">=2026-12-15T12:30:00Z"
+
+    with pytest.raises(ValueError, match="empty"):
+        parse_iso_datetime("   ")
+
+
+def test_iter_issues_paginates_with_expected_params_and_interval() -> None:
+    requests_seen: list[httpx.Request] = []
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests_seen.append(request)
+        offset = int(request.url.params["offset"])
+        if offset == 0:
+            return httpx.Response(
+                200,
+                json={
+                    "issues": [
+                        {
+                            "id": 10,
+                            "subject": "件名10",
+                            "description": "本文10",
+                            "updated_on": "2026-12-01T00:00:00Z",
+                            "project": {"id": 7},
+                        },
+                        {
+                            "id": 20,
+                            "subject": "件名20",
+                            "description": None,
+                            "updated_on": "2026-12-02T00:00:00Z",
+                        },
+                    ],
+                    "total_count": 3,
+                    "offset": 0,
+                    "limit": 2,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 30,
+                        "subject": "件名30",
+                        "description": "本文30",
+                        "updated_on": "2026-12-03T00:00:00Z",
+                    }
+                ],
+                "total_count": 3,
+                "offset": 2,
+                "limit": 2,
+            },
+        )
+
+    since = datetime(2026, 12, 1, 0, 0, 0, tzinfo=UTC)
+    transport = httpx.MockTransport(handler)
+    with RedmineClient(
+        "https://redmine.example.com/",
+        "secret-key",
+        request_interval=0.25,
+        transport=transport,
+        sleep_fn=sleeps.append,
+    ) as client:
+        issues = list(client.iter_issues(updated_since=since, page_size=2, project_id=7))
+
+    assert [issue.id for issue in issues] == [10, 20, 30]
+    assert issues[0].url == "https://redmine.example.com/issues/10"
+    assert issues[0].project_id == 7
+    assert issues[1].description is None
+    assert sleeps == [0.25]
+
+    assert len(requests_seen) == 2
+    for req in requests_seen:
+        assert req.headers["X-Redmine-API-Key"] == "secret-key"
+        assert req.url.params["status_id"] == "*"
+        assert req.url.params["limit"] == "2"
+        assert req.url.params["sort"] == "id:asc"
+        assert req.url.params["updated_on"] == ">=2026-12-01T00:00:00Z"
+        assert req.url.params["project_id"] == "7"
+
+
+def test_client_retries_on_429_and_503() -> None:
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "1.5"})
+        if attempts == 2:
+            return httpx.Response(503)
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 101,
+                        "subject": "復旧後チケット",
+                        "description": "OK",
+                        "updated_on": "2026-12-10T00:00:00Z",
+                    }
+                ],
+                "total_count": 1,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "secret-key",
+        max_retries=3,
+        retry_backoff=0.5,
+        transport=httpx.MockTransport(handler),
+        sleep_fn=sleeps.append,
+    ) as client:
+        ids = client.fetch_all_issue_ids()
+
+    assert ids == {101}
+    assert attempts == 3
+    assert sleeps == [1.5, 1.0]
+
+
+def test_client_http_error_does_not_leak_api_key() -> None:
+    secret_key = "super-secret-redmine-token"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": "Unauthorized"})
+
+    with (
+        RedmineClient(
+            "https://redmine.example.com",
+            secret_key,
+            max_retries=0,
+            transport=httpx.MockTransport(handler),
+        ) as client,
+        pytest.raises(RedmineAPIError, match="HTTP 401") as exc_info,
+    ):
+        list(client.iter_issues())
+
+    assert secret_key not in str(exc_info.value)

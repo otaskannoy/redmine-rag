@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -136,3 +136,38 @@ def count_issues(conn: sqlite3.Connection) -> int:
     """Return total stored issue count."""
     row = conn.execute("SELECT COUNT(*) FROM issues").fetchone()
     return int(row[0]) if row is not None else 0
+
+
+def get_latest_updated_on(conn: sqlite3.Connection) -> str | None:
+    """Return the maximum updated_on timestamp stored in issues, or None if empty."""
+    row = conn.execute("SELECT MAX(updated_on) FROM issues").fetchone()
+    if row is None or row[0] is None:
+        return None
+    return str(row[0])
+
+
+def list_issue_ids(conn: sqlite3.Connection) -> set[int]:
+    """Return all stored issue IDs."""
+    rows = conn.execute("SELECT id FROM issues").fetchall()
+    return {int(row[0]) for row in rows}
+
+
+def delete_issues(conn: sqlite3.Connection, issue_ids: Collection[int]) -> int:
+    """Delete issues by ID in batches and return the total deleted row count."""
+    ids = sorted({int(issue_id) for issue_id in issue_ids})
+    if not ids:
+        return 0
+
+    deleted = 0
+    chunk_size = 500
+    with conn:
+        for start in range(0, len(ids), chunk_size):
+            chunk = ids[start : start + chunk_size]
+            placeholders = ", ".join("?" for _ in chunk)
+            cursor = conn.execute(
+                f"DELETE FROM issues WHERE id IN ({placeholders})",
+                chunk,
+            )
+            if cursor.rowcount > 0:
+                deleted += cursor.rowcount
+    return deleted

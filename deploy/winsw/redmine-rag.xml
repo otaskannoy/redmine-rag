@@ -1,0 +1,21 @@
+<service>
+  <id>redmine-rag</id>
+  <name>Redmine RAG Search Service</name>
+  <description>Similar Redmine ticket search API server (FastAPI / Uvicorn)</description>
+  <executable>%BASE%\.venv\Scripts\uvicorn.exe</executable>
+  <arguments>redmine_rag.api:app --host %HOST% --port %PORT% --workers 1</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+
+  <env name="DB_PATH" value="%BASE%\data\redmine_rag.db" />
+  <env name="MAX_TEXT_LENGTH" value="4000" />
+  <env name="HOST" value="0.0.0.0" />
+  <env name="PORT" value="8000" />
+
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+
+  <onfailure action="restart" delay="10 sec" />
+</service>

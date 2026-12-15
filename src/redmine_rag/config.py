@@ -22,6 +22,19 @@ class AppConfig:
     snippet_length: int = 200
 
 
+@dataclass(frozen=True)
+class SyncConfig:
+    """Runtime settings for the Redmine synchronization batch."""
+
+    redmine_url: str
+    redmine_api_key: str
+    db_path: Path
+    max_text_length: int
+    reload_url: str
+    model_name: str = MODEL_NAME
+    device: str = "cpu"
+
+
 def _parse_positive_int(raw: str | None, name: str, default: int) -> int:
     if raw is None or not raw.strip():
         return default
@@ -32,6 +45,13 @@ def _parse_positive_int(raw: str | None, name: str, default: int) -> int:
     if value <= 0:
         raise ValueError(f"{name} must be positive, got {value}")
     return value
+
+
+def _require_non_empty_env(name: str) -> str:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        raise ValueError(f"{name} environment variable is required")
+    return raw.strip()
 
 
 def load_app_config() -> AppConfig:
@@ -59,4 +79,25 @@ def load_app_config() -> AppConfig:
         max_text_length=max_text_length,
         host=host,
         port=port,
+    )
+
+
+def load_sync_config() -> SyncConfig:
+    """Load Redmine sync configuration from os.environ (never reads .env files)."""
+    app_cfg = load_app_config()
+    redmine_url = _require_non_empty_env("REDMINE_URL").rstrip("/")
+    if not (redmine_url.startswith("http://") or redmine_url.startswith("https://")):
+        raise ValueError("REDMINE_URL must start with http:// or https://")
+
+    redmine_api_key = _require_non_empty_env("REDMINE_API_KEY")
+    reload_url = f"http://127.0.0.1:{app_cfg.port}/admin/reload"
+
+    return SyncConfig(
+        redmine_url=redmine_url,
+        redmine_api_key=redmine_api_key,
+        db_path=app_cfg.db_path,
+        max_text_length=app_cfg.max_text_length,
+        reload_url=reload_url,
+        model_name=app_cfg.model_name,
+        device=app_cfg.device,
     )

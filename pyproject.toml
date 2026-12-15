@@ -21,6 +21,7 @@ dependencies = [
 redmine-rag-bench = "redmine_rag.benchmark:main"
 redmine-rag-seed = "redmine_rag.seed:main"
 redmine-rag-server = "redmine_rag.api:main"
+redmine-rag-sync = "redmine_rag.sync:main"
 
 [dependency-groups]
 dev = [

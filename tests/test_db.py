@@ -13,7 +13,10 @@ from redmine_rag.db import (
     IssueRecord,
     blob_to_vector,
     count_issues,
+    delete_issues,
+    get_latest_updated_on,
     init_db,
+    list_issue_ids,
     load_all_issues,
     open_connection,
     upsert_issues,
@@ -105,3 +108,36 @@ def test_upsert_and_load_all_issues(tmp_path: Path) -> None:
         assert matrix.dtype == np.float32
         assert matrix[0, 3] == pytest.approx(1.0)
         assert matrix[1, 2] == pytest.approx(1.0)
+
+
+def test_latest_updated_on_list_ids_and_delete_issues(tmp_path: Path) -> None:
+    db_path = tmp_path / "delete.db"
+    init_db(db_path)
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert get_latest_updated_on(conn) is None
+        assert list_issue_ids(conn) == set()
+        assert delete_issues(conn, []) == 0
+
+        items = [
+            (
+                IssueRecord(
+                    id=idx,
+                    subject=f"件名{idx}",
+                    description=None,
+                    url=f"https://redmine.example.com/issues/{idx}",
+                    updated_on=f"2026-12-0{idx}T00:00:00Z",
+                ),
+                _unit_vec(idx),
+            )
+            for idx in (1, 2, 3)
+        ]
+        upsert_issues(conn, items)
+
+        assert get_latest_updated_on(conn) == "2026-12-03T00:00:00Z"
+        assert list_issue_ids(conn) == {1, 2, 3}
+
+        deleted = delete_issues(conn, [1, 3, 999])
+        assert deleted == 2
+        assert list_issue_ids(conn) == {2}
+        assert count_issues(conn) == 1

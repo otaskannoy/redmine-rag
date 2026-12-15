@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from redmine_rag.config import load_app_config
+from redmine_rag.config import load_app_config, load_sync_config
 from redmine_rag.embedding import DEFAULT_MAX_TEXT_LENGTH
 
 
@@ -52,3 +52,33 @@ def test_load_app_config_rejects_invalid_max_text_length(
     monkeypatch.setenv("MAX_TEXT_LENGTH", bad_len)
     with pytest.raises(ValueError, match="MAX_TEXT_LENGTH"):
         load_app_config()
+
+
+def test_load_sync_config_valid_and_trimmed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REDMINE_URL", "https://redmine.example.com/")
+    monkeypatch.setenv("REDMINE_API_KEY", "dummy-api-key")
+    monkeypatch.setenv("PORT", "8080")
+    monkeypatch.setenv("DB_PATH", "/tmp/sync.db")
+
+    cfg = load_sync_config()
+    assert cfg.redmine_url == "https://redmine.example.com"
+    assert cfg.redmine_api_key == "dummy-api-key"
+    assert cfg.reload_url == "http://127.0.0.1:8080/admin/reload"
+    assert cfg.db_path == Path("/tmp/sync.db")
+
+
+def test_load_sync_config_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REDMINE_URL", raising=False)
+    monkeypatch.delenv("REDMINE_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="REDMINE_URL"):
+        load_sync_config()
+
+    monkeypatch.setenv("REDMINE_URL", "ftp://redmine.example.com")
+    monkeypatch.setenv("REDMINE_API_KEY", "dummy-api-key")
+    with pytest.raises(ValueError, match="http:// or https://"):
+        load_sync_config()
+
+    monkeypatch.setenv("REDMINE_URL", "https://redmine.example.com")
+    monkeypatch.setenv("REDMINE_API_KEY", "   ")
+    with pytest.raises(ValueError, match="REDMINE_API_KEY"):
+        load_sync_config()

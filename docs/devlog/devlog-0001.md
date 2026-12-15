@@ -149,3 +149,37 @@
   1. メンテナー：必要に応じ `uv run redmine-rag-seed` と `uv run redmine-rag-server` でブラウザ上の検索UIを手動確認する。
   2. メンテナー：HX90 実機（Windows 11）で `uv run redmine-rag-bench` を実行し、本番実測値を取得する（[docs/design.md](../design.md) セクション5.2）。
   3. メンテナー／AI：フェーズ3（Redmine REST API 同期・差分更新バッチ、WinSW用XMLテンプレート）の実装に進む。
+
+## 20261215-p3s4m7
+
+- 日時：2026-12-15 21:21 +09:00
+- 担当：メンテナー（人）、AI（フェーズ3実装・テスト・検証）
+- テーマ：フェーズ3（Redmine REST API同期・差分更新・整合性チェックバッチ、WinSW XMLテンプレート）の実装と検証
+- 課題：phase-3-sync-winsw
+- 確認した統合先のコミット：bacb8bb（ローカル `main`、`origin/main` は `a9b0e63`）
+- 前提・参照：[20261215-p2f8k1](devlog-0001.md#20261215-p2f8k1)、[docs/design.md](../design.md)
+- 引継ぎ：フェーズ3（`httpx` Redmine RESTクライアント、全件・差分・整合性チェックバッチ、同期後 `POST /admin/reload`、WinSW XMLテンプレート・運用手順、単体テスト）を実装し、`pytest`（58件）・`ruff`・`mypy`（22ファイル）全通過を確認済み（未コミット）。次は変更確認・コミット後、実 Redmine 環境との疎通・要確認事項の確認（セクション5）および HX90 実機ベンチマーク・WinSW 導入へ進む。
+
+### [FACT] フェーズ3の実装内容と検証結果
+
+- 実装・更新ファイル：
+  - DB・設定拡張：[src/redmine_rag/db.py](../../src/redmine_rag/db.py)（`get_latest_updated_on`、`list_issue_ids`、`delete_issues`）、[src/redmine_rag/config.py](../../src/redmine_rag/config.py)（`SyncConfig`、`load_sync_config`）
+  - Redmineクライアント・同期バッチ：[src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)、[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)、[scripts/sync_redmine.py](../../scripts/sync_redmine.py)
+  - パッケージ定義：[pyproject.toml](../../pyproject.toml)（`redmine-rag-sync` を追加し `uv sync --offline` で反映）
+  - WinSWテンプレート・手順：[deploy/winsw/redmine-rag.xml](../../deploy/winsw/redmine-rag.xml)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+  - テスト：[tests/test_config.py](../../tests/test_config.py)、[tests/test_db.py](../../tests/test_db.py)、[tests/test_redmine.py](../../tests/test_redmine.py)、[tests/test_sync.py](../../tests/test_sync.py)
+- 実行済み検証（最終編集後に実施）：
+  - `uv sync --offline`：成功（`redmine-rag-sync` エントリポイント反映）。
+  - `uv run pytest -v`：`58 passed in 13.49s`（`httpx.MockTransport` とフェイクエンコーダによりページネーション・リトライ・APIキー非漏洩・全件/差分/prune・空応答ガード・`/admin/reload`・WinSW XML検証を確認）。
+  - `uv run ruff check .`：`All checks passed!`（終了コード 0）。
+  - `uv run mypy src tests scripts`：`Success: no issues found in 22 source files`（終了コード 0）。
+- 未実施・未確認の範囲：
+  - 実 Redmine サーバーとの接続・レート制限・プライベートチケット権限確認（[docs/design.md](../design.md) セクション5）。
+  - HX90 実機（Windows 11）でのベンチマーク実測と WinSW サービス実起動確認。
+
+### [OPEN] 実Redmine疎通・要確認事項・HX90本番配備
+
+- 確認済みの範囲：フェーズ1〜3の実装およびモックベース自動テスト58件・Linter・型チェック全通過。
+- 次の作業と担当：
+  1. メンテナー：変更内容をレビュー・コミットする。
+  2. メンテナー：[docs/design.md](../design.md) セクション5の要確認事項（プライベートチケット扱い・HX90実機ベンチマーク・LANポート要件・Redmine負荷耐性）を確認し、実環境へ配備する。
