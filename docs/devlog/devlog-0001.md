@@ -1,0 +1,81 @@
+# 開発ログ 第1巻
+
+- 前巻：なし
+- 開始理由：新規開始
+- [ログ運用ガイド](README.md)
+
+## 20261215-r4k8m2
+
+- 日時：2026-12-15 20:35 +09:00
+- 担当：メンテナー（人）、AI（計画・設計相談・フェーズ1実装）
+- テーマ：開発環境・運用ルール策定とフェーズ1（ruri-v3ベンチマーク）実装
+- 課題：phase-1-benchmark
+- 確認した統合先のコミット：a9b0e63
+- 前提・参照：[docs/design.md](../design.md)、[AGENTS.md](../../AGENTS.md)
+- 引継ぎ：フェーズ1の土台およびベンチマークスクリプト一式を作成済み。次は WSL に `uv` を導入して `uv sync`・全単体テスト・lint・型チェックを通し、HX90 実機で `ruri-v3-310m` ベンチマークを実測する。
+
+### [DECISION] 開発環境・開発ログ・品質管理ツールの採用方針
+
+- 承認者と根拠：メンテナー（2026-12-15 対話にて承認）
+- 適用範囲と反映先：
+  - 開発は WSL2（`virtiofs=true` 有効化済み）で行い、本番実行環境は Windows 11（Minisforum HX90）ネイティブとする（[docs/design.md](../design.md) セクション2に反映）。
+  - チーム開発ログ運用ガイドを導入し、1人メンテナンスのためサブディレクトリを省略して `docs/devlog/devlog-0001.md` と `docs/devlog/handover.md` を `docs/devlog/` 直下に配置する（[docs/devlog/README.md](README.md)、[AGENTS.md](../../AGENTS.md) に反映）。
+  - テスト・品質管理ツールとして `pytest` + `httpx`、`ruff`、`mypy`（標準＋外部未対応ライブラリ無視設定）を採用する（[docs/design.md](../design.md) セクション6.1、[pyproject.toml](../../pyproject.toml) に反映）。
+
+### [FACT] フェーズ1ファイル一式の作成と検証結果
+
+- 作成・更新ファイル：
+  - 設定・テンプレート：[.python-version](../../.python-version)、[.gitignore](../../.gitignore)、[.gitattributes](../../.gitattributes)、[.env.example](../../.env.example)、[pyproject.toml](../../pyproject.toml)
+  - ドキュメント・運用：[docs/design.md](../design.md)、[docs/devlog/README.md](README.md)、[AGENTS.md](../../AGENTS.md)
+  - 実装・スクリプト：[src/redmine_rag/__init__.py](../../src/redmine_rag/__init__.py)、[src/redmine_rag/embedding.py](../../src/redmine_rag/embedding.py)、[src/redmine_rag/benchmark.py](../../src/redmine_rag/benchmark.py)、[scripts/benchmark_ruri.py](../../scripts/benchmark_ruri.py)
+  - テスト：[tests/test_embedding.py](../../tests/test_embedding.py)、[tests/test_benchmark.py](../../tests/test_benchmark.py)
+- 実行した検証（WSL2 Ubuntu、`/usr/bin/python3` 3.14.4、`pytest` 9.0.2、`uv` 未導入・`numpy` 未導入環境）：
+  - `pyproject.toml` 構文検証（`tomllib.loads`）：成功（`redmine-rag`、依存9件、`dev` グループ `mypy`/`pytest`/`ruff`）。
+  - `python3 -m py_compile`（`src/redmine_rag/*.py`, `scripts/benchmark_ruri.py`, `tests/*.py`）：終了コード 0。
+  - `PYTHONPATH=src python3 -m pytest tests/test_embedding.py tests/test_benchmark.py -k "not fake_encoder" -v`：22 passed, 2 deselected（`fake_encoder` を含む2件は `numpy` 依存のため除外）。
+  - `PYTHONPATH=src python3 scripts/benchmark_ruri.py --help`：終了コード 0、CLIヘルプ表示を確認。
+  - `ls -la .env*`：`.env.example` のみ存在し、`.env` は未作成であることを確認。
+- 未実施・未検証の範囲：
+  - WSL に `uv` が未導入のため、`uv sync`（Python 3.12 + CPU版PyTorch環境構築）、`uv run pytest`（`numpy` 使用の2件含む全24件）、`uv run ruff check`、`uv run mypy src tests scripts` は未実施。
+  - HX90 実機での `cl-nagoya/ruri-v3-310m` 推論ベンチマークは未実施。
+
+### [OPEN] WSLでのフルテスト・静的解析とHX90実機ベンチマーク
+
+- 確認済みの範囲：純粋Pythonロジックの単体テスト22件・構文チェック・CLIヘルプ出力を確認済み。
+- 次の作業と担当：
+  1. メンテナー：WSL に `uv` を導入し、`uv sync`・`uv run pytest`・`uv run ruff check .`・`uv run mypy src tests scripts` を実行する。
+  2. メンテナー：HX90 実機（Windows 11）で `uv sync` 後、`uv run redmine-rag-bench` を実行して 1クエリレイテンシ・11,000件推定所要時間を実測する（[docs/design.md](../design.md) セクション5.2）。
+
+## 20261215-v7n2q4
+
+- 日時：2026-12-15 20:46 +09:00
+- 担当：メンテナー（人）、AI（uvセットアップ・検証・README追記・運用追記）
+- テーマ：WSLでのuv環境構築・pytest/ruff検証・READMEへのモデル実行方式明記
+- 課題：phase-1-benchmark
+- 確認した統合先のコミット：a9b0e63
+- 前提・参照：[20261215-r4k8m2](devlog-0001.md#20261215-r4k8m2)、[README.md](../../README.md)、[AGENTS.md](../../AGENTS.md)
+- 引継ぎ：WSL での `uv sync`・`pytest`（24件）・`ruff`・`mypy` の全チェック通過を確認済み。残タスクは HX90 実機でのベンチマーク計測。
+
+### [DECISION] モデル実行方式の確認とログ随時記録ルールの追加
+
+- 承認者と根拠：メンテナー（2026-12-15 対話にて承認・指示）
+- 適用範囲と反映先：
+  - 埋め込み実行方式は現行設計どおり Python 内の `sentence-transformers`（PyTorch CPU、`cl-nagoya/ruri-v3-310m`）を維持し、`llama.cpp` 等の外部推論サーバーやモデルの手動配置は行わない（[README.md](../../README.md) に明記）。
+  - 開発ログは利用制限等でのLLM切替に備え、判断・検証の区切りがついた時点でこまめに `devlog` と `handover.md` を更新する（[AGENTS.md](../../AGENTS.md) に追記）。
+
+### [FACT] WSLでのuv環境構築とpytest・ruff検証結果
+
+- `uv` 導入：`/home/plk/.local/bin/uv`（`uv 0.13.15 (x86_64-unknown-linux-gnu)`）。
+- `uv sync` 結果：成功（`CPython 3.12.16`、66パッケージインストール、`uv.lock` 生成）。
+  - `uv run python` による実測確認：`3.12.16 2.15.0+cpu cuda= False numpy= 2.5.5`（`sentence-transformers==6.3.0`、`transformers==5.27.1`、`pytest==9.2.0`、`ruff==0.17.7`、`mypy==2.4.1`）。
+- ドキュメント更新：[README.md](../../README.md) に `sentence-transformers`（PyTorch CPU）ローカル実行・外部推論サーバー不要・初回自動ダウンロードの旨を追記。
+- 実行済みチェック：
+  - `uv run pytest -v`：`24 passed in 10.08s`（`fake_encoder` 2件を含む全24件通過）。
+  - `uv run ruff check .`：`All checks passed!`（終了コード 0）。
+  - `uv run mypy src tests scripts`：`Success: no issues found in 6 source files`（終了コード 0）。
+
+### [OPEN] HX90実機ベンチマーク
+
+- 確認済みの範囲：WSL 上で `uv sync`・`pytest`（24件全通過）・`ruff check .`・`mypy src tests scripts` の全チェック通過を確認済み。
+- 次の作業と担当：
+  1. メンテナー：HX90 実機（Windows 11）で `uv sync` 後、`uv run redmine-rag-bench` を実行して 1クエリレイテンシ・11,000件推定所要時間を実測する（[docs/design.md](../design.md) セクション5.2）。

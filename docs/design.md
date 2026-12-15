@@ -13,7 +13,7 @@
   - 接頭辞：チケット側 `検索文書: ` / 問い合わせ側 `検索クエリ: `
   - 最適化方針: まずは sentence-transformers（PyTorch CPU）で実測し、レイテンシやバッチ時間に問題がある場合のみ ONNX Runtime 化を検討する。
 - 実行環境: Minisforum HX90（Ryzen 9 5900HX / 32GB / Windows 11）
-- 開発環境: FMV Note U（Core Ultra 7 155H / 64GB / Windows）
+- 開発環境: FMV Note U（Core Ultra 7 155H / 64GB / Windows / WSL2）
 - 常駐化: WinSW (Windows Service Wrapper) を使用してWindowsサービス化。Uvicornは `--workers 1` で起動し、推論処理は同期エンドポイント（def）としてスレッドプール実行する。
 
 ## 3. アーキテクチャとデータ設計
@@ -68,6 +68,9 @@
 
 - パッケージ管理: uv
 - Pythonバージョン: 3.12
+- テスト: pytest + httpx
+- 品質チェック: ruff（Linter / Formatter）、mypy（型チェック）
+- HTTPクライアント: httpx（FastAPI TestClient・Redmine API同期バッチ兼用）
 
 ### 6.2 環境変数（.env.example）
 
