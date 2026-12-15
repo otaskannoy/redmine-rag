@@ -250,3 +250,32 @@
   1. メンテナー：変更内容を確認・コミットする。
   2. メンテナー：実 Redmine 環境で `REDMINE_URL`・`REDMINE_API_KEY`・`REDMINE_PROJECT_ID` を環境変数に設定して `uv run redmine-rag-sync` を疎通し、`現象`/`原因`/`対応` の抽出とカテゴリ絞り込みを確認する（[docs/design.md](../design.md) セクション5の要確認事項確認を含む）。
   3. メンテナー：HX90 実機でのベンチマーク実測と WinSW 配備を行う。
+
+## 20261215-cf3c9a
+
+- 日時：2026-12-15 22:18 +09:00
+- 担当：メンテナー（人）、AI（UI/API拡張・テスト・検証）
+- テーマ：検索結果カードでの「現象・原因・対応」構造化および色分け表示
+- 課題：support-custom-fields-category-filter
+- 確認した統合先のコミット：99577b9（ローカル `main`、`origin/main` は `a9b0e63`）
+- 前提・参照：[20261215-sup8d3](devlog-0001.md#20261215-sup8d3)
+- 引継ぎ：`POST /search` の各結果に構造化 `custom_fields`（`name`, `value`）を追加し、検索UIで「現象（赤系）・原因（黄/琥珀系）・対応（緑系）」を色分けカード表示できるよう実装・検証済み（未コミット）。既存の `snippet` フィールドも維持している。
+
+### [FACT] カスタムフィールド構造化と色分け表示の実装・検証結果
+
+- 更新ファイル：
+  - [src/redmine_rag/search.py](../../src/redmine_rag/search.py)：`parse_custom_fields_text`（複数行値対応）と `SearchHit.custom_fields` を追加
+  - [src/redmine_rag/api.py](../../src/redmine_rag/api.py)：`CustomFieldItem` と `SearchResultItem.custom_fields` を追加（既存 `snippet` も維持）
+  - [src/redmine_rag/static/index.html](../../src/redmine_rag/static/index.html)：`.cf-phenomenon`（現象：赤系）、`.cf-cause`（原因：琥珀系）、`.cf-action`（対応：緑系）、`.cf-default` の色分けスタイルおよび XSS 安全な DOM 描画を追加
+  - [tests/test_search.py](../../tests/test_search.py)、[tests/test_api.py](../../tests/test_api.py)
+- 実行済み検証（最終編集後に実施）：
+  - `uv run pytest -v`：`63 passed in 17.08s`
+  - `uv run ruff check .`：`All checks passed!`
+  - `uv run mypy src tests scripts`：`Success: no issues found in 22 source files`
+- ブラウザ手動確認：メンテナーが検索UI上で「現象・原因・対応」の色分け表示を手動確認し、OKであることを確認（2026-12-15）。
+
+### [OPEN] 実Redmine疎通・HX90実機配備
+
+- 確認済みの範囲：構造化パース・API出力・CSS/DOM 出力の自動テスト63件・Linter・型チェック通過、およびブラウザ上での色分け表示手動確認完了。
+- 次の作業と担当：
+  1. メンテナー：実 Redmine 疎通および HX90 実機配備を進める（[docs/design.md](../design.md) セクション5の要確認事項確認を含む）。

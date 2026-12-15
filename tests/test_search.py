@@ -12,7 +12,7 @@ import pytest
 
 from redmine_rag.db import IssueRecord, init_db, open_connection, upsert_issues
 from redmine_rag.embedding import EMBEDDING_DIM
-from redmine_rag.search import SearchEngine, make_snippet
+from redmine_rag.search import SearchEngine, make_snippet, parse_custom_fields_text
 
 
 class _KeywordEncoder:
@@ -57,6 +57,19 @@ def test_make_snippet_normalizes_whitespace_and_truncates() -> None:
         make_snippet("text", max_length=0)
 
 
+def test_parse_custom_fields_text_handles_multiline_and_blank() -> None:
+    assert parse_custom_fields_text(None) == ()
+    assert parse_custom_fields_text("   \n  ") == ()
+    parsed = parse_custom_fields_text(
+        "現象: エラーが発生\n2行目の補足\n原因: 設定ミス\n対応: 修正した"
+    )
+    assert parsed == (
+        ("現象", "エラーが発生 2行目の補足"),
+        ("原因", "設定ミス"),
+        ("対応", "修正した"),
+    )
+
+
 def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
     db_path = tmp_path / "search.db"
     encoder = _KeywordEncoder()
@@ -73,6 +86,7 @@ def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
         url="https://redmine.example.com/issues/1",
         updated_on="2026-12-01T00:00:00Z",
         category="株式会社アルファ",
+        custom_fields_text="現象: 接続不可\n対応: 証明書再発行",
     )
     rec_share = IssueRecord(
         id=2,
@@ -116,6 +130,9 @@ def test_search_engine_ranks_and_reloads_atomically(tmp_path: Path) -> None:
     # Partial match category filter
     filtered_hits = engine.search("VPNにつながらない", top_k=5, category="アルファ")
     assert {h.issue_id for h in filtered_hits} == {1, 4}
+    hit_by_id = {h.issue_id: h for h in filtered_hits}
+    assert hit_by_id[1].custom_fields == (("現象", "接続不可"), ("対応", "証明書再発行"))
+    assert hit_by_id[4].custom_fields == ()
     assert engine.search("VPN", top_k=5, category="存在しないカテゴリ") == []
 
     # Insert another record and reload

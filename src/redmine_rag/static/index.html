@@ -171,6 +171,71 @@
       font-size: 0.92rem;
       color: #374151;
     }
+    .cf-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .cf-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #e5e7eb;
+      border-left-width: 4px;
+      font-size: 0.9rem;
+    }
+    .cf-label {
+      flex-shrink: 0;
+      min-width: 44px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 0.8rem;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .cf-value {
+      color: #1f2937;
+      word-break: break-word;
+    }
+    .cf-phenomenon {
+      background: #fef2f2;
+      border-color: #fecaca;
+      border-left-color: #dc2626;
+    }
+    .cf-phenomenon .cf-label {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    .cf-cause {
+      background: #fffbeb;
+      border-color: #fde68a;
+      border-left-color: #d97706;
+    }
+    .cf-cause .cf-label {
+      background: #fef3c7;
+      color: #92400e;
+    }
+    .cf-action {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      border-left-color: #059669;
+    }
+    .cf-action .cf-label {
+      background: #d1fae5;
+      color: #065f46;
+    }
+    .cf-default {
+      background: #f9fafb;
+      border-color: #e5e7eb;
+      border-left-color: #6b7280;
+    }
+    .cf-default .cf-label {
+      background: #f3f4f6;
+      color: #374151;
+    }
   </style>
 </head>
 <body>
@@ -277,6 +342,13 @@
       }
     }
 
+    function customFieldClass(name) {
+      if (name === "現象") return "cf-phenomenon";
+      if (name === "原因") return "cf-cause";
+      if (name === "対応") return "cf-action";
+      return "cf-default";
+    }
+
     function renderResults(items) {
       clearNode(resultsContainer);
       if (!items.length) {
@@ -325,7 +397,28 @@
         header.appendChild(meta);
         article.appendChild(header);
 
-        if (item.snippet) {
+        const hasCustomFields = Array.isArray(item.custom_fields) && item.custom_fields.length > 0;
+        if (hasCustomFields) {
+          const cfList = document.createElement("div");
+          cfList.className = "cf-list";
+          for (const cf of item.custom_fields) {
+            const row = document.createElement("div");
+            row.className = "cf-row " + customFieldClass(cf.name);
+
+            const label = document.createElement("span");
+            label.className = "cf-label";
+            label.textContent = cf.name;
+
+            const value = document.createElement("span");
+            value.className = "cf-value";
+            value.textContent = cf.value;
+
+            row.appendChild(label);
+            row.appendChild(value);
+            cfList.appendChild(row);
+          }
+          article.appendChild(cfList);
+        } else if (item.snippet) {
           const snippet = document.createElement("p");
           snippet.className = "result-snippet";
           snippet.textContent = item.snippet;

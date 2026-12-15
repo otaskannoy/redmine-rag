@@ -103,6 +103,7 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
             "score",
             "updated_on",
             "category",
+            "custom_fields",
             "snippet",
         }
         assert top_hit["issue_id"] == 12345
@@ -111,6 +112,7 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
         assert top_hit["score"] == pytest.approx(1.0, abs=1e-3)
         assert top_hit["updated_on"] == "2026-12-01T00:00:00Z"
         assert top_hit["category"] == "ユーザーA株式会社"
+        assert top_hit["custom_fields"] == [{"name": "現象", "value": "VPN接続エラー"}]
         assert "現象: VPN接続エラー" in top_hit["snippet"]
 
         filtered_res = client.post(
@@ -136,6 +138,9 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
         assert "Redmine 類似チケット検索" in ui_res.text
         assert "category-input" in ui_res.text
         assert "category-options" in ui_res.text
+        assert "cf-phenomenon" in ui_res.text
+        assert "cf-cause" in ui_res.text
+        assert "cf-action" in ui_res.text
 
 
 @pytest.mark.parametrize("remote_host", ["192.168.1.50", "testclient"])

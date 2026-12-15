@@ -45,6 +45,13 @@ class SearchRequest(BaseModel):
         return stripped if stripped else None
 
 
+class CustomFieldItem(BaseModel):
+    """Structured custom field entry included in SearchResultItem."""
+
+    name: str
+    value: str
+
+
 class SearchResultItem(BaseModel):
     """Single ticket hit in POST /search response."""
 
@@ -54,6 +61,7 @@ class SearchResultItem(BaseModel):
     score: float
     updated_on: str
     category: str | None = None
+    custom_fields: list[CustomFieldItem] = Field(default_factory=list)
     snippet: str
 
 
@@ -135,6 +143,10 @@ def create_app(
                     score=hit.score,
                     updated_on=hit.updated_on,
                     category=hit.category,
+                    custom_fields=[
+                        CustomFieldItem(name=name, value=value)
+                        for name, value in hit.custom_fields
+                    ],
                     snippet=hit.snippet,
                 )
                 for hit in hits

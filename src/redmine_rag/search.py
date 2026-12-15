@@ -39,6 +39,38 @@ class SearchHit:
     updated_on: str
     snippet: str
     category: str | None = None
+    custom_fields: tuple[tuple[str, str], ...] = ()
+
+
+def parse_custom_fields_text(text: str | None) -> tuple[tuple[str, str], ...]:
+    """Parse stored 'name: value' lines (supporting multi-line values) into pairs."""
+    if text is None or not text.strip():
+        return ()
+
+    entries: list[tuple[str, list[str]]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if ": " in line:
+            prefix, rest = line.split(": ", 1)
+            candidate_name = prefix.strip()
+            if (
+                candidate_name
+                and len(candidate_name) <= 40
+                and not any(ch.isspace() for ch in candidate_name)
+            ):
+                entries.append((candidate_name, [rest.strip()] if rest.strip() else []))
+                continue
+        if entries:
+            entries[-1][1].append(line)
+
+    parsed: list[tuple[str, str]] = []
+    for name, parts in entries:
+        joined = " ".join(parts).strip()
+        if joined:
+            parsed.append((name, joined))
+    return tuple(parsed)
 
 
 def make_snippet(
@@ -168,6 +200,10 @@ class SearchEngine:
             local_idx = int(raw_local_idx)
             orig_idx = candidate_indices[local_idx]
             issue = snapshot.issues[orig_idx]
+            parsed_cfs = tuple(
+                (name, make_snippet(val, self._snippet_length))
+                for name, val in parse_custom_fields_text(issue.custom_fields_text)
+            )
             hits.append(
                 SearchHit(
                     issue_id=issue.id,
@@ -176,6 +212,7 @@ class SearchEngine:
                     score=round(float(scores[local_idx]), 4),
                     updated_on=issue.updated_on,
                     category=issue.category,
+                    custom_fields=parsed_cfs,
                     snippet=make_snippet(
                         issue.description,
                         self._snippet_length,
