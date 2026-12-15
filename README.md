@@ -21,12 +21,33 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 
 ### 手順
 
-1. リポジトリをクローンし、`uv sync` で依存パッケージをインストール
-2. `.env.example` をコピーして `.env` を作成し、RedmineのURLとAPIキーを設定
-3. インデックス作成スクリプトを実行（初回のみ `cl-nagoya/ruri-v3-310m` 約1.2GBが Hugging Face Hub から自動ダウンロードされます）
-4. 検索サーバーを起動し、ブラウザでアクセス
+1. リポジトリをクローンし、依存パッケージをインストールする
+   ```bash
+   uv sync
+   ```
+2. [.env.example](.env.example) を参考に、必要な環境変数をプロセス環境変数として設定する（アプリ本体は `.env` ファイルを読み込みません）
+   - 同期バッチに必須: `REDMINE_URL`、`REDMINE_API_KEY`
+   - 共通・任意（既定値あり）: `DB_PATH`（`./data/redmine_rag.db`）、`MAX_TEXT_LENGTH`（`4000`）、`HOST`（`0.0.0.0`）、`PORT`（`8000`）
+3. インデックスを作成する（初回のみ `cl-nagoya/ruri-v3-310m` 約1.2GBが Hugging Face Hub から自動ダウンロードされます）
+   - Redmine から初回全件同期する場合:
+     ```bash
+     uv run redmine-rag-sync --mode full --no-reload
+     ```
+   - ダミーデータでローカル動作確認する場合:
+     ```bash
+     uv run redmine-rag-seed --count 10
+     ```
+4. 検索サーバーを起動し、ブラウザで `http://127.0.0.1:8000`（LAN内からは `http://<サーバーIP>:8000`）へアクセスする
+   ```bash
+   uv run redmine-rag-server
+   ```
 
-詳細は実装に合わせて追記します。
+### 運用・検証用コマンド
+
+- 日次差分更新（完了後に `POST /admin/reload` を実行）: `uv run redmine-rag-sync --mode incremental`
+- 定期整合性チェック（削除・権限変更分の除外）: `uv run redmine-rag-sync --mode prune`
+- CPU推論ベンチマーク: `uv run redmine-rag-bench`
+- Windows 11 でのサービス常駐（WinSW）およびタスクスケジューラ設定は [deploy/winsw/README.md](deploy/winsw/README.md) を参照してください
 
 ### Redmine APIキーの取得手順
 
