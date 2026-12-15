@@ -59,3 +59,82 @@
    - HX90のWindows Defenderファイアウォールでのポート開放可否、およびHTTP（平文）運用の許容確認。
 4. Redmineサーバーの負荷耐性:
    - 110回以上の連続APIリクエストに対するレート制限の有無。
+
+## 6. 実装仕様（固定事項）
+
+エージェントに実装を任せる際の推測を防ぐため、以下を固定する。
+
+### 6.1 環境・パッケージ管理
+
+- パッケージ管理: uv
+- Pythonバージョン: 3.12
+
+### 6.2 環境変数（.env.example）
+
+- `REDMINE_URL`: RedmineのベースURL
+- `REDMINE_API_KEY`: Redmine REST APIキー
+- `DB_PATH`: SQLiteファイルのパス
+- `MAX_TEXT_LENGTH`: 埋め込み対象テキストの最大文字数（既定 4000）
+- `HOST` / `PORT`: APIサーバーの待ち受け（既定 0.0.0.0 / 8000）
+
+.env ファイルは作成・読み込み禁止。設定項目は .env.example のみに定義すること。
+
+### 6.3 SQLiteテーブル構造
+
+```sql
+CREATE TABLE IF NOT EXISTS issues (
+    id INTEGER PRIMARY KEY,
+    subject TEXT NOT NULL,
+    description TEXT,
+    url TEXT NOT NULL,
+    updated_on TEXT NOT NULL,
+    vector BLOB NOT NULL
+);
+```
+
+- vector は float32 × 768次元、L2正規化済み
+- DBはWALモードで開く
+
+### 6.4 APIのJSONスキーマ
+
+POST /search
+
+リクエスト:
+
+```json
+{"query": "問い合わせ文", "top_k": 5}
+```
+
+レスポンス:
+
+```json
+{
+  "results": [
+    {
+      "issue_id": 12345,
+      "title": "チケット件名",
+      "url": "https://example.com/issues/12345",
+      "score": 0.823,
+      "updated_on": "2026-12-01T00:00:00Z",
+      "snippet": "本文先頭のスニペット"
+    }
+  ]
+}
+```
+
+POST /admin/reload
+
+- ローカル限定: 送信元IPが 127.0.0.1 の場合のみ許可し、それ以外は403を返す
+- SQLiteから全ベクトルを再読み込みし、メモリ上の配列をアトミックに差し替える
+
+GET /health
+
+- `{"status": "ok", "issues": 件数}` を返す
+
+### 6.5 実装フェーズ
+
+1. フェーズ1（検証）: HX90用の ruri-v3-310m ベンチマークスクリプト
+2. フェーズ2（土台）: SQLiteスキーマ、ダミーデータ投入スクリプト、FastAPI（/search, /admin/reload, /health）＋素のHTML/JS UI
+3. フェーズ3（連携）: Redmine REST API 同期・差分更新バッチ、WinSW用の設定XMLテンプレート
+
+「5. 着工前の要確認事項」は実装フェーズと切り離し、エージェントが勝手に仮定を置かないこと。
