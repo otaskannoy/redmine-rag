@@ -279,3 +279,43 @@
 - 確認済みの範囲：構造化パース・API出力・CSS/DOM 出力の自動テスト63件・Linter・型チェック通過、およびブラウザ上での色分け表示手動確認完了。
 - 次の作業と担当：
   1. メンテナー：実 Redmine 疎通および HX90 実機配備を進める（[docs/design.md](../design.md) セクション5の要確認事項確認を含む）。
+
+## 20261215-hx90p4
+
+- 日時：2026-12-15 22:32 +09:00
+- 担当：メンテナー（人）、AI（HX90 PowerShell向け改善・プライベートチケット除外・検証）
+- テーマ：同期バッチの進捗表示・WinSW XML直接起動化・PowerShell手順追記・プライベートチケット除外
+- 課題：phase-3-sync-winsw
+- 確認した統合先のコミット：8b9d97f（ローカル `main`・`origin/main` とも一致）
+- 前提・参照：[20261215-cf3c9a](devlog-0001.md#20261215-cf3c9a)、[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、[docs/design.md](../design.md)
+- 引継ぎ：HX90（Windows 11 PowerShell）での初回導入・疎通向け改善（同期進捗表示、WinSW `redmine-rag-server.exe` 直接起動、PowerShell `$env:`・7日間スモーク同期手順）と、プライベートチケット（`is_private: true`）のエンベディング対象外・非公開化時DB削除・設計/README明記を実装・検証済み（未コミット）。コミット・`push` 後に HX90 実機へ導入可能な状態。
+
+### [DECISION] プライベートチケットの自動除外方針
+
+- 承認者と根拠：メンテナー（2026-12-15 対話にて承認）
+- 適用範囲と反映先：
+  - Redmine の `is_private: true` チケットは同期バッチ（`full`/`incremental`/`prune`）でエンベディングおよび DB 保存の対象外とし、後から非公開化されたチケットも差分同期・整合性チェックで SQLite から削除する。
+  - 二重防御として、APIキー自体もプライベートチケット閲覧権限のない専用ユーザーで発行することを推奨する。
+  - 反映先：[src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)、[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)、[README.md](../../README.md)、[docs/design.md](../design.md)。
+
+### [FACT] HX90 PowerShell向け改善・プライベートチケット除外の検証結果
+
+- 更新ファイル：
+  - [src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)：`RedmineIssue.is_private` パースと `fetch_all_issue_ids(exclude_private=True)` を追加
+  - [src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)：`on_progress` コールバック・進捗表示、`is_private: true` チケットのスキップ（`skipped_private`）・非公開化時の即時 DB 削除を追加
+  - [deploy/winsw/redmine-rag.xml](../../deploy/winsw/redmine-rag.xml)：`<executable>` を `%BASE%\.venv\Scripts\redmine-rag-server.exe` へ変更し `<arguments>` 変数展開依存を解消
+  - [deploy/winsw/README.md](../../deploy/winsw/README.md)：`redmine-rag-server.exe` が `<env>` の `HOST`/`PORT` を読み `--workers 1` 起動する旨へ更新
+  - [README.md](../../README.md) / [docs/design.md](../design.md)：PowerShell `$env:` 設定例、`--lookback-days 7` 軽量疎通手順、およびプライベートチケット除外・二重防御方針を明記
+  - [tests/test_redmine.py](../../tests/test_redmine.py)、[tests/test_sync.py](../../tests/test_sync.py)：進捗コールバック、WinSW XML `<executable>`、`is_private` 除外・即時削除・prune のテストを追加
+- 実行済み検証（最終編集後に実施）：
+  - `uv run pytest -v`：`66 passed in 18.91s`
+  - `uv run ruff check .`：`All checks passed!`
+  - `uv run mypy src tests scripts`：`Success: no issues found in 22 source files`
+  - 機密情報確認：`.env` 不在（`.env.example` のみ）、社内URL・実プロジェクト識別子の混入なし
+
+### [OPEN] コミット・pushおよびHX90実機導入
+
+- 確認済みの範囲：自動テスト66件・Linter・型チェック全通過。
+- 次の作業と担当：
+  1. メンテナー：本変更をコミット・`push` する。
+  2. メンテナー：HX90（PowerShell）でクローン・`uv sync`・7日分疎通同期・実機ベンチマーク・WinSW サービス登録を行う（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。

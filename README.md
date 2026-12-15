@@ -7,6 +7,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 社内Redmineのチケットを埋め込みベクトル化しておき、問い合わせ文を入力すると、意味的に近い過去チケットを関連性の高い順に5件（タイトルとURL）表示するツールです。
 
 - 埋め込みモデル（`cl-nagoya/ruri-v3-310m`）は Python 内の `sentence-transformers`（PyTorch CPU）でローカル実行するため、チケット内容が外部サービスに送信されません
+- プライベートチケット（`is_private: true`）は同期時に自動でエンベディング・DB保存の対象外とし、後からプライベートに変更されたチケットも差分同期・整合性チェックで検索対象から削除します
 - `llama.cpp` や Ollama などの外部推論サーバーの構築・モデルの手動配置は不要です（初回実行時に Hugging Face Hub から自動ダウンロードされます）
 - 検索UIは社内LAN内からブラウザでアクセスするシンプルなWebページです
 
@@ -22,24 +23,34 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 ### 手順
 
 1. リポジトリをクローンし、依存パッケージをインストールする
-   ```bash
+   ```powershell
    uv sync
    ```
 2. [.env.example](.env.example) を参考に、必要な環境変数をプロセス環境変数として設定する（アプリ本体は `.env` ファイルを読み込みません）
+   - PowerShell での設定例:
+     ```powershell
+     $env:REDMINE_URL = "https://redmine.example.com"
+     $env:REDMINE_API_KEY = "your-redmine-api-key"
+     $env:REDMINE_PROJECT_ID = "support-project"
+     ```
    - 同期バッチに必須: `REDMINE_URL`、`REDMINE_API_KEY`
    - 同期バッチの任意設定: `REDMINE_PROJECT_ID`（対象プロジェクトの識別子またはID）、`REDMINE_CUSTOM_FIELDS`（埋め込み対象カスタムフィールド、既定 `現象,原因,対応`）
    - 共通・任意（既定値あり）: `DB_PATH`（`./data/redmine_rag.db`）、`MAX_TEXT_LENGTH`（`4000`）、`HOST`（`0.0.0.0`）、`PORT`（`8000`）
 3. インデックスを作成する（初回のみ `cl-nagoya/ruri-v3-310m` 約1.2GBが Hugging Face Hub から自動ダウンロードされます）
-   - Redmine から初回全件同期する場合:
-     ```bash
+   - まず直近7日分だけで軽く疎通確認する場合:
+     ```powershell
+     uv run redmine-rag-sync --mode full --lookback-days 7 --no-reload
+     ```
+   - Redmine から全件（既定5年分）同期する場合:
+     ```powershell
      uv run redmine-rag-sync --mode full --no-reload
      ```
    - ダミーデータでローカル動作確認する場合:
-     ```bash
+     ```powershell
      uv run redmine-rag-seed --count 10
      ```
 4. 検索サーバーを起動し、ブラウザで `http://127.0.0.1:8000`（LAN内からは `http://<サーバーIP>:8000`）へアクセスする
-   ```bash
+   ```powershell
    uv run redmine-rag-server
    ```
 
@@ -57,7 +68,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 3. サイドバーの **「APIアクセスキー」** にある **「表示」** をクリックし、表示されたキーをコピーする（未発行または再発行したい場合は **「リセット」** を実行）
 4. コピーした値を `REDMINE_API_KEY` に設定する（機密情報のため、リポジトリにコミットしないこと）
 
-> APIキーを発行したユーザーの閲覧権限で取得できるチケットがインデックス対象になります。検索対象の範囲を制御したい場合は、適切な権限の専用ユーザーで発行してください。
+> 同期時にアプリ側で `is_private: true` のプライベートチケットは自動除外しますが、二重の安全策として、APIキー自体も「プライベートチケットの閲覧権限を持たない専用ユーザー」で発行することを推奨します（[docs/design.md](docs/design.md) 参照）。
 
 ## ライセンス
 

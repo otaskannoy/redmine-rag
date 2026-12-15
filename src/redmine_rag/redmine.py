@@ -27,6 +27,7 @@ class RedmineIssue:
     project_id: int | None = None
     category: str | None = None
     custom_fields: tuple[tuple[str, str], ...] = ()
+    is_private: bool = False
 
 
 def _parse_category(raw_category: Any) -> str | None:
@@ -240,6 +241,7 @@ class RedmineClient:
                     project_id=parsed_project_id,
                     category=_parse_category(raw_item.get("category")),
                     custom_fields=_parse_custom_fields(raw_item.get("custom_fields")),
+                    is_private=bool(raw_item.get("is_private", False)),
                 )
 
             offset += len(raw_issues)
@@ -256,8 +258,9 @@ class RedmineClient:
         updated_since: datetime | None = None,
         page_size: int = 100,
         project_id: str | int | None = None,
+        exclude_private: bool = True,
     ) -> set[int]:
-        """Collect all issue IDs visible to the configured API key."""
+        """Collect issue IDs visible to the configured API key."""
         return {
             issue.id
             for issue in self.iter_issues(
@@ -265,4 +268,5 @@ class RedmineClient:
                 page_size=page_size,
                 project_id=project_id,
             )
+            if not (exclude_private and issue.is_private)
         }

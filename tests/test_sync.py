@@ -44,6 +44,7 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
     db_path = tmp_path / "sync.db"
     encoder = _FakeSyncEncoder()
     reload_requests: list[httpx.Request] = []
+    progress_calls: list[tuple[int, int]] = []
 
     def redmine_handler(request: httpx.Request) -> httpx.Response:
         assert request.url.params["project_id"] == "support-project"
@@ -111,11 +112,13 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
             reload_url="http://127.0.0.1:8000/admin/reload",
             reload_transport=httpx.MockTransport(reload_handler),
             now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
+            on_progress=lambda f, u: progress_calls.append((f, u)),
         )
 
     assert summary.mode == "full"
     assert summary.fetched == 3
     assert summary.upserted == 3
+    assert progress_calls == [(2, 2), (3, 3)]
     assert summary.deleted == 0
     assert summary.total_in_db == 3
     assert summary.reloaded_issues == 3
@@ -347,10 +350,154 @@ def test_winsw_xml_template_is_valid_and_has_expected_config() -> None:
     root = tree.getroot()
     assert root.tag == "service"
 
-    args_text = root.findtext("arguments") or ""
-    assert "--workers 1" in args_text
-    assert "redmine_rag.api:app" in args_text
+    executable_text = root.findtext("executable") or ""
+    assert executable_text.endswith("redmine-rag-server.exe")
 
     env_names = {elem.attrib["name"] for elem in root.findall("env")}
     assert env_names == {"DB_PATH", "MAX_TEXT_LENGTH", "HOST", "PORT"}
     assert "REDMINE_API_KEY" not in env_names
+
+
+def test_private_issues_are_excluded_and_deleted_when_made_private(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "private.db"
+    encoder = _FakeSyncEncoder()
+
+    def full_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "公開チケット",
+                        "description": "公開内容",
+                        "updated_on": "2026-12-01T00:00:00Z",
+                        "is_private": False,
+                    },
+                    {
+                        "id": 2,
+                        "subject": "最初からプライベート",
+                        "description": "非公開内容",
+                        "updated_on": "2026-12-02T00:00:00Z",
+                        "is_private": True,
+                    },
+                ],
+                "total_count": 2,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(full_handler),
+    ) as client:
+        full_summary = sync_issues(client, db_path, encoder=encoder, mode="full")
+
+    assert full_summary.fetched == 2
+    assert full_summary.upserted == 1
+    assert full_summary.skipped_private == 1
+    assert full_summary.total_in_db == 1
+    assert encoder.calls == [["検索文書: 公開チケット\n公開内容"]]
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == {1}
+
+    # Incremental update where ticket #1 becomes private -> deleted immediately without encoder
+    def fail_encoder_init(*args: object, **kwargs: object) -> object:
+        raise AssertionError("RuriEncoder should not be initialized when all issues are private")
+
+    monkeypatch.setattr("redmine_rag.sync.RuriEncoder", fail_encoder_init)
+
+    def privatized_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "公開チケット",
+                        "description": "非公開化",
+                        "updated_on": "2026-12-03T00:00:00Z",
+                        "is_private": True,
+                    }
+                ],
+                "total_count": 1,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(privatized_handler),
+    ) as client:
+        inc_summary = sync_issues(client, db_path, mode="incremental")
+
+    assert inc_summary.fetched == 1
+    assert inc_summary.upserted == 0
+    assert inc_summary.skipped_private == 1
+    assert inc_summary.deleted == 1
+    assert inc_summary.total_in_db == 0
+
+
+def test_prune_removes_issues_marked_private(tmp_path: Path) -> None:
+    db_path = tmp_path / "prune_priv.db"
+    encoder = _FakeSyncEncoder()
+
+    def seed_handler(request: httpx.Request) -> httpx.Response:
+        ts = "2026-12-01T00:00:00Z"
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {"id": 10, "subject": "P10", "description": "OK", "updated_on": ts},
+                    {"id": 20, "subject": "P20", "description": "OK", "updated_on": ts},
+                ],
+                "total_count": 2,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(seed_handler),
+    ) as client:
+        sync_issues(client, db_path, encoder=encoder, mode="full")
+
+    def prune_handler(request: httpx.Request) -> httpx.Response:
+        ts = "2026-12-01T00:00:00Z"
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 10,
+                        "subject": "P10",
+                        "description": "OK",
+                        "updated_on": ts,
+                        "is_private": False,
+                    },
+                    {
+                        "id": 20,
+                        "subject": "P20",
+                        "description": "OK",
+                        "updated_on": ts,
+                        "is_private": True,
+                    },
+                ],
+                "total_count": 2,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(prune_handler),
+    ) as client:
+        summary = sync_issues(client, db_path, mode="prune")
+
+    assert summary.deleted == 1
+    assert summary.total_in_db == 1
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == {10}

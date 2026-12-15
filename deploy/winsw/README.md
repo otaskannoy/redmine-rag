@@ -7,7 +7,7 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
 1. [WinSW Releases](https://github.com/winsw/winsw/releases) から `WinSW-x64.exe` を取得し、リポジトリルートに `redmine-rag-service.exe` として配置します。
 2. [redmine-rag.xml](redmine-rag.xml) を同じディレクトリへ `redmine-rag-service.xml` としてコピーし、必要に応じて `DB_PATH`・`MAX_TEXT_LENGTH`・`HOST`・`PORT` を調整します。
    - **APIキー（`REDMINE_API_KEY`）や `REDMINE_URL` は検索APIサーバーには不要**なため、XMLには記載しないでください。
-   - `--workers 1` は設計仕様（メモリ上のNumPy配列共有）のため変更しないでください。
+   - `redmine-rag-server.exe` は `<env>` の `HOST` / `PORT` を自動読み込みし、設計仕様どおり Uvicorn を `--workers 1` で起動します。
 3. 管理者権限の PowerShell でサービスを登録・起動します。
 
 ```powershell

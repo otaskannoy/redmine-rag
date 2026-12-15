@@ -169,3 +169,49 @@ def test_client_http_error_does_not_leak_api_key() -> None:
         list(client.iter_issues())
 
     assert secret_key not in str(exc_info.value)
+
+
+def test_iter_issues_and_fetch_ids_handle_is_private() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "公開1",
+                        "description": "OK",
+                        "updated_on": "2026-12-01T00:00:00Z",
+                        "is_private": False,
+                    },
+                    {
+                        "id": 2,
+                        "subject": "非公開",
+                        "description": "秘密",
+                        "updated_on": "2026-12-02T00:00:00Z",
+                        "is_private": True,
+                    },
+                    {
+                        "id": 3,
+                        "subject": "公開2（属性省略）",
+                        "description": "OK",
+                        "updated_on": "2026-12-03T00:00:00Z",
+                    },
+                ],
+                "total_count": 3,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        issues = list(client.iter_issues())
+        assert [(i.id, i.is_private) for i in issues] == [
+            (1, False),
+            (2, True),
+            (3, False),
+        ]
+        assert client.fetch_all_issue_ids() == {1, 3}
+        assert client.fetch_all_issue_ids(exclude_private=False) == {1, 2, 3}

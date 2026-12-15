@@ -53,6 +53,7 @@ class SyncSummary:
     deleted: int
     total_in_db: int
     reloaded_issues: int | None
+    skipped_private: int = 0
 
 
 def trigger_reload(
@@ -105,6 +106,7 @@ def sync_issues(
     allow_empty_prune: bool = False,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
     reload_transport: httpx.BaseTransport | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> SyncSummary:
     """Synchronize Redmine issues into SQLite and optionally reload the API cache."""
     if max_text_length <= 0:
@@ -126,6 +128,7 @@ def sync_issues(
     fetched = 0
     upserted = 0
     deleted = 0
+    skipped_private = 0
     active_encoder = encoder
 
     def _flush_chunk(
@@ -182,24 +185,36 @@ def sync_issues(
                 updated_since = lookback_cutoff
 
             chunk: list[RedmineIssue] = []
+            private_ids_to_delete: list[int] = []
             for issue in client.iter_issues(
                 updated_since=updated_since,
                 page_size=page_size,
                 project_id=project_id,
             ):
                 fetched += 1
+                if issue.is_private:
+                    skipped_private += 1
+                    private_ids_to_delete.append(issue.id)
+                    continue
                 chunk.append(issue)
                 if len(chunk) >= commit_chunk_size:
                     upserted += _flush_chunk(conn, chunk)
                     chunk.clear()
+                    if on_progress is not None:
+                        on_progress(fetched, upserted)
             if chunk:
                 upserted += _flush_chunk(conn, chunk)
+                if on_progress is not None:
+                    on_progress(fetched, upserted)
+            if private_ids_to_delete:
+                deleted += delete_issues(conn, private_ids_to_delete)
 
         if mode == "prune" or prune:
             remote_ids = client.fetch_all_issue_ids(
                 updated_since=lookback_cutoff,
                 page_size=page_size,
                 project_id=project_id,
+                exclude_private=True,
             )
             local_ids = list_issue_ids(conn)
             if not remote_ids and local_ids and not allow_empty_prune:
@@ -208,7 +223,7 @@ def sync_issues(
                     "(pass --allow-empty-prune to override)"
                 )
             stale_ids = local_ids - remote_ids
-            deleted = delete_issues(conn, stale_ids)
+            deleted += delete_issues(conn, stale_ids)
 
         total_in_db = count_issues(conn)
 
@@ -223,6 +238,7 @@ def sync_issues(
         deleted=deleted,
         total_in_db=total_in_db,
         reloaded_issues=reloaded_issues,
+        skipped_private=skipped_private,
     )
 
 
@@ -327,6 +343,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         custom_field_names = cfg.custom_fields
 
+    def _print_progress(fetched_count: int, upserted_count: int) -> None:
+        print(f"Progress: upserted={upserted_count} (fetched={fetched_count})", flush=True)
+
     with RedmineClient(
         cfg.redmine_url,
         cfg.redmine_api_key,
@@ -348,12 +367,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             custom_field_names=custom_field_names,
             reload_url=reload_url,
             allow_empty_prune=args.allow_empty_prune,
+            on_progress=_print_progress,
         )
 
     print(
         f"Sync completed (mode={summary.mode}): fetched={summary.fetched}, "
-        f"upserted={summary.upserted}, deleted={summary.deleted}, "
-        f"total_in_db={summary.total_in_db}, reloaded_issues={summary.reloaded_issues}"
+        f"upserted={summary.upserted}, skipped_private={summary.skipped_private}, "
+        f"deleted={summary.deleted}, total_in_db={summary.total_in_db}, "
+        f"reloaded_issues={summary.reloaded_issues}"
     )
     return 0
 

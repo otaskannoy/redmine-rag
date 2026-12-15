@@ -1,9 +1,9 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-15
-- 自分のログの反映済み位置：[20261215-cf3c9a（現象・原因・対応の色分け表示）](devlog-0001.md#20261215-cf3c9a)
+- 自分のログの反映済み位置：[20261215-hx90p4（進捗表示・WinSW直接起動・PowerShell手順・プライベートチケット除外）](devlog-0001.md#20261215-hx90p4)
 
 ## 進行中の作業
 
-- `support-custom-fields-category-filter` `POST /search` に構造化 `custom_fields` を追加し、検索UIで `現象`（赤系）・`原因`（琥珀系）・`対応`（緑系）を色分け表示する変更を実装し、`pytest` 63件・`ruff`・`mypy`（22ファイル）全通過＋ブラウザ手動確認OK。[セッション記録](devlog-0001.md#20261215-cf3c9a)
-- 残作業（メンテナー担当）：実Redmine環境での疎通確認（`docs/design.md` セクション5の要確認事項確認含む）、HX90実機ベンチマーク・WinSW配備。
+- `phase-3-sync-winsw` 同期バッチの進捗表示、WinSW XML の `redmine-rag-server.exe` 直接起動化、[README.md](../../README.md) への PowerShell 手順追記、およびプライベートチケット（`is_private: true`）のエンベディング・DB保存除外と非公開化時削除を実装し、`pytest` 66件・`ruff`・`mypy`（22ファイル）全通過（未コミット）。[セッション記録](devlog-0001.md#20261215-hx90p4)
+- 残作業（メンテナー担当）：本変更のコミット・`push`、HX90 実機（PowerShell）での `uv sync`・7日分疎通・実機ベンチマーク・WinSW 配備（`docs/design.md` セクション5の残り要確認事項確認を含む）。
