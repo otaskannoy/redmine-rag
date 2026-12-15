@@ -449,3 +449,25 @@
 - 次の作業と担当：
   1. メンテナー：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q) の提案7件・サブプロジェクト扱い、および Issue #1 残4項目の採否・優先順位を判断する。
   2. メンテナー：HX90 実機（PowerShell）での `uv sync`・7日分疎通同期・実機ベンチマーク・WinSW/タスクスケジューラ配備を実施する（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
+
+## 20261216-hxdoc1
+
+- 日時：2026-12-16 08:10 +09:00
+- 担当：メンテナー（人）、AI（HX90導入手順への補足追記）
+- テーマ：HX90導入手順への `HF_HOME` 例・ファイアウォール・`HOST=0.0.0.0` 注意書き追記
+- 課題：issue-1-review-fixes
+- 確認した統合先のコミット：f791878（`main`）
+- 前提・参照：[20261216-mrg2p1](devlog-0001.md#20261216-mrg2p1)、[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+- 引継ぎ：HX90 初回導入時につまずきやすい点（初回手動同期からの `HF_HOME` 指定、LAN アクセス用の Windows Defender ファイアウォール許可、`POST /admin/reload` のための `HOST=0.0.0.0` 維持）を手順書へ追記。
+
+### [FACT] HX90導入手順の追記内容
+
+- [README.md](../../README.md)：PowerShell 環境変数例へ `$env:HF_HOME = "$PWD\cache\huggingface"` を追加し、起動手順へファイアウォール受信許可と `HOST=0.0.0.0` 維持（特定 LAN IP 固定禁止）の注意書きを追記。
+- [deploy/winsw/README.md](../../deploy/winsw/README.md)：WinSW セクション1へ `HOST` の特定 LAN IP 固定禁止およびファイアウォール受信許可の注意書きを追記。
+
+### [OPEN] HX90実機導入・全体レビュー指摘の判断
+
+- 確認済みの範囲：HX90 導入手順ドキュメント更新完了。
+- 次の作業と担当：
+  1. メンテナー：HX90 実機での `uv sync`・ベンチマーク・7日分疎通同期・WinSW/タスクスケジューラ配備を実施する。
+  2. メンテナー：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q) のレビュー指摘7件・サブプロジェクト扱い・Issue #1 残4項目の採否を判断する。

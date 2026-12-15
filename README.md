@@ -27,11 +27,12 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
    uv sync
    ```
 2. [.env.example](.env.example) を参考に、必要な環境変数をプロセス環境変数として設定する（アプリ本体は `.env` ファイルを読み込みません）
-   - PowerShell での設定例:
+   - PowerShell での設定例（初回手動同期から WinSW と同じ `HF_HOME` を指定しておくとモデル再ダウンロードを防げます）:
      ```powershell
      $env:REDMINE_URL = "https://redmine.example.com"
      $env:REDMINE_API_KEY = "your-redmine-api-key"
      $env:REDMINE_PROJECT_ID = "support-project"
+     $env:HF_HOME = "$PWD\cache\huggingface"
      ```
    - 同期バッチに必須: `REDMINE_URL`、`REDMINE_API_KEY`
    - 同期バッチの任意設定: `REDMINE_PROJECT_ID`（対象プロジェクトの識別子またはID）、`REDMINE_CUSTOM_FIELDS`（埋め込み対象カスタムフィールド、既定 `現象,原因,対応`）
@@ -55,6 +56,8 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
    ```powershell
    uv run redmine-rag-server
    ```
+   - LAN 内の別 PC からアクセスする場合は、HX90 の Windows Defender ファイアウォールで `PORT`（既定 TCP `8000`）の受信を許可してください。
+   - `POST /admin/reload` は `127.0.0.1` 宛てで呼び出されるため、`HOST` は既定の `0.0.0.0`（ローカル専用時は `127.0.0.1`）のままとし、特定の LAN IP には固定しないでください。
 
 ### 運用・検証用コマンド
 

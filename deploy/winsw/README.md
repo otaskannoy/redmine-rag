@@ -8,6 +8,7 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
 2. [redmine-rag.xml](redmine-rag.xml) を同じディレクトリへ `redmine-rag-service.xml` としてコピーし、必要に応じて `DB_PATH`・`MAX_TEXT_LENGTH`・`HOST`・`PORT`・`HF_HOME` を調整します。
    - **APIキー（`REDMINE_API_KEY`）や `REDMINE_URL` は検索APIサーバーには不要**なため、XMLには記載しないでください。
    - `redmine-rag-server.exe` は `<env>` の `HOST` / `PORT` を自動読み込みし、設計仕様どおり Uvicorn を `--workers 1` で起動します。
+   - 定期同期からの `POST http://127.0.0.1:<PORT>/admin/reload` を通すため、`HOST` は既定の `0.0.0.0`（または `127.0.0.1`）のままとし、特定の LAN IP には固定しないでください。LAN 内の別 PC からアクセスする場合は、Windows Defender ファイアウォールで `PORT`（既定 TCP `8000`）の受信許可を追加してください。
    - **Hugging Face モデルキャッシュの共有（重要）**: WinSW の既定実行アカウントは `LocalSystem` であり、タスクスケジューラ（通常ユーザー）とユーザープロファイルが異なります。`HF_HOME` を `%BASE%\cache\huggingface` のような共通ディレクトリに固定し、双方のアカウントに `cache/` および `data/` への読み書き権限を付与してください（または WinSW サービスのログオンアカウントをタスク実行ユーザーと統一してください）。これにより約1.2GBのモデル二重ダウンロードやオフライン起動時のキャッシュ不整合を防げます。
 3. 管理者権限の PowerShell でサービスを登録・起動します。
 
