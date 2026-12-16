@@ -662,3 +662,38 @@
 - 次の作業と担当：
   1. メンテナー：HX90 側で `scripts\export_hx90.bat` およびコピー後の `D:\redmine-rag-env.ps1` を実実行し、実機ベンチマーク・7日分スモーク同期へ進む。
   2. メンテナー：2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘1〜5の採否を判断する。
+
+## 20261216-hx90ok
+
+- 日時：2026-12-16 18:21 +09:00
+- 担当：メンテナー（人：HX90実機導入・ベンチマーク・同期・UI確認）、Gemini 4 Neon / Antigravity CLI（実機導入支援・開発ログ記録）
+- テーマ：HX90 実機セットアップ・ベンチマーク・7日分スモーク・専用ユーザー移行・初回全件同期・`prune` 検証
+- 課題：hx90-initial-deployment
+- 確認した統合先のコミット：fee018f（ローカル `main`）
+- 前提・参照：[20261216-psenv3](devlog-0001.md#20261216-psenv3)、[docs/design.md](../design.md)
+- 引継ぎ：HX90 実機（Windows 11）での `uv sync`、ベンチマーク（`MAX_TEXT_LENGTH=4000` で実用十分と確認）、7日分スモーク同期および検索 UI 確認、非管理者専用ユーザーへの API キー切替、初回全件同期（11,019件）、`prune`（`deleted=2`、DB 計 11,017件）まで完了。残作業は 11,017件全件 DB での検索確認、WinSW 常駐サービス・ファイアウォール・タスクスケジューラ配備、および 2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）指摘・Issue #1 残項目の採否判断。
+
+### [FACT] HX90 実機ベンチマークおよび初回全件同期・prune 検証結果
+
+- 環境構築：HX90 実機（Windows 11 AMD64 / `logical_cpus=16` / メモリ 32GB）に `uv` を導入し、`uv sync`（Python 3.12.16）およびリポジトリ外 PowerShell スクリプトによる環境変数設定を実施。
+- 実機ベンチマーク結果（`uv run redmine-rag-bench --num-docs 100 --num-queries 20 --total-issues 11000`、`cl-nagoya/ruri-v3-310m`, `device=cpu`, `threads=8`, `batch_size=16`, `max_text_length=4000`）：
+  - モデル読込：`83.77 s`（初回ダウンロード込み、`warmup: 0.12 s`）
+  - 文書埋め込み：`100 件 -> 131.65 s (0.76 docs/s, 1316.5 ms/doc)`
+  - 全件推定：`11,000 件 -> 14481.0 s (241分21.0秒)`（約4時間）
+  - ベクトル検証：`shape=(100, 768), dtype=float32, mean_l2_norm=1.000000`
+  - クエリ推論（20回）：`mean=93.9 ms, p50=92.8 ms, p95=107.0 ms (min=83.4, max=108.1)`
+  - 行列積検索（11,000件, `top_k=5`）：`mean=0.87 ms, p50=0.83 ms, p95=0.92 ms (min=0.76, max=1.54)`
+  - 実行時リソース：CPU 約54%（3.10 GHz）、メモリ 13.5 / 31.4 GB（43%、圧縮 0 MB）。`MAX_TEXT_LENGTH=4000`（既定値）で実用十分であることを確認（[docs/design.md](../design.md) セクション 5.2 完了）。
+- 実 Redmine 疎通・初回全件同期・`prune` 検証：
+  - 7日分スモーク同期（`uv run redmine-rag-sync --mode full --lookback-days 7 --no-reload`）：`fetched=69, upserted=69, skipped_private=0, skipped_unchanged=0, deleted=0, total_in_db=69`。実データ 69 件で `uv run redmine-rag-server` の検索画面表示をメンテナーが確認し OK。
+  - 非管理者の専用ユーザーを作成して API キーを発行し、二重防御構成へ切り替え。
+  - 初回全件同期（`uv run redmine-rag-sync --mode full --no-reload`）：`fetched=11019, upserted=10950, skipped_private=0, skipped_unchanged=69, deleted=0, total_in_db=11019` で完走。
+  - 整合性チェック（`uv run redmine-rag-sync --mode prune --no-reload`）：約4分で完了し、`fetched=0, upserted=0, deleted=2, total_in_db=11017` を確認。
+  - 公開チケットでは Redmine 応答の `is_private` キーが省略され、`omitted 'is_private'` 警告ログが正常に出力されることを確認。専用ユーザー権限と `prune` の組み合わせで整合性を担保できることを確認。
+
+### [OPEN] 全件 DB 検索確認・WinSW/タスクスケジューラ配備・レビュー残項目の判断
+
+- 確認済みの範囲：HX90 実機での環境構築・ベンチマーク・7日分疎通・専用ユーザー切替・11,017件の同期・`prune` 検証まで完了。
+- 次の作業と担当：
+  1. メンテナー：11,017件全件 DB で `uv run redmine-rag-server` の検索精度・応答を確認し、WinSW 常駐サービス・Windows Defender ファイアウォール・タスクスケジューラ配備を実施する（環境変数スクリプトのリポジトリ外配置確認および [docs/design.md](../design.md) セクション 5 の残り要確認事項確認を含む）。
+  2. メンテナー：2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘1〜5および [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) の残る低優先 minor 3項目の採否を判断する。
