@@ -276,6 +276,7 @@
               type="search"
               list="category-options"
               placeholder="すべて（選択・部分一致）"
+              data-max-length="200"
             >
             <datalist id="category-options"></datalist>
             <label for="topk-select" style="margin: 0; font-weight: normal;">表示件数:</label>
@@ -309,6 +310,7 @@
     const resultsContainer = document.getElementById("results-container");
     const queryCount = document.getElementById("query-count");
     const maxQueryLength = Number(queryInput.dataset.maxLength);
+    const maxCategoryLength = Number(categoryInput.dataset.maxLength);
     const updatedOnFormatter = new Intl.DateTimeFormat("ja-JP", {
       timeZone: "Asia/Tokyo",
       year: "numeric",
@@ -337,10 +339,31 @@
       return updatedOnFormatter.format(parsed) + " (JST)";
     }
 
-    function searchErrorMessage(status) {
+    // Names of the request fields FastAPI rejected (last element of each detail[].loc).
+    async function rejectedFields(res) {
+      try {
+        const data = await res.json();
+        if (Array.isArray(data.detail)) {
+          return data.detail
+            .filter((entry) => entry && Array.isArray(entry.loc) && entry.loc.length > 0)
+            .map((entry) => String(entry.loc[entry.loc.length - 1]));
+        }
+      } catch (_) {
+        // Not JSON: fall through to the generic message.
+      }
+      return [];
+    }
+
+    function searchErrorMessage(status, fields) {
       if (status === 422) {
-        return "入力内容を受け付けられませんでした。問い合わせ内容は " + maxQueryLength
-          + " 文字以内で入力してください。";
+        if (fields.includes("category")) {
+          return "カテゴリは " + maxCategoryLength + " 文字以内で入力してください。";
+        }
+        if (fields.includes("query")) {
+          return "問い合わせ内容を受け付けられませんでした。1〜" + maxQueryLength
+            + " 文字で入力してください。";
+        }
+        return "入力内容を受け付けられませんでした。入力内容を確認してください。";
       }
       if (status === 429) {
         return "検索が集中しています。少し待ってから再度お試しください。";
@@ -513,7 +536,8 @@
           }),
         });
         if (!res.ok) {
-          throw new Error(searchErrorMessage(res.status));
+          const fields = res.status === 422 ? await rejectedFields(res) : [];
+          throw new Error(searchErrorMessage(res.status, fields));
         }
         const data = await res.json();
         renderResults(Array.isArray(data.results) ? data.results : []);
