@@ -892,3 +892,47 @@
      - カテゴリに201文字以上を入れて検索すると、カテゴリの上限（200文字）の案内が出る。
      - 検索結果の更新日時が「YYYY/MM/DD HH:MM (JST)」の形式で、Redmine 上の更新日時と一致する。
   2. 担当未定（メンテナーが割り当てる）：指摘1のコード修正（[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5)）。
+
+## 20261216-9x195b
+
+- 日時：2026-12-16 21:10 +09:00
+- 担当：メンテナー（人：実装の指示）、Claude Opus 5.5 / Claude Code（実装・テスト・記録）
+- テーマ：中断した `full` の後の `incremental` で未取得分が欠落する問題のコード修正（2回目全体レビュー指摘1）
+- 課題：full-review-2、[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5)
+- 確認した統合先のコミット：c51fac1（`origin/main`、PR #4 マージ後）。作業ブランチ `fix/issue-5-resume-interrupted-full`
+- 前提・参照：[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)（指摘1の再現）、[20261216-h7vtsx](devlog-0001.md#20261216-h7vtsx)（指摘1の採否）
+- 引継ぎ：Issue #5 の修正案どおりに実装し、PR を作成した。HX90 の現在の DB はカーソルが記録済みなので、通常の日次同期の動きは変わらない。
+
+### [DECISION] Issue #5 を実装する
+
+- 承認者と根拠：メンテナー。本セッションでの「Issue #5を実装してPR作成まで進めて」という指示による。
+- 適用範囲と反映先：[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)・[src/redmine_rag/db.py](../../src/redmine_rag/db.py)、[docs/design.md](../design.md) 3.2、[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)。
+
+### [FACT] 実装内容と検証結果
+
+- `db.py`：カーソルを消す `delete_sync_state` を追加した（`with conn:` でコミットする。キーがなければ何もしない）。
+- `sync.py` の `sync_issues`：
+  - `full` は開始時にカーソル（`last_successful_sync_at`）を削除してコミットする。最後まで成功したときだけ新しいカーソルを保存する（保存処理は従来どおり）。
+  - カーソルがない `incremental` は、`MAX(updated_on)` ではなく `lookback_cutoff`（既定5年）を起点にし、`updated_on` が DB と一致するチケットの再埋め込みをスキップする（`full` と同じ扱い。`--force-reembed` 指定時はスキップしない）。
+  - これにより、`full` が中断した後の `incremental` は `full` の続きとして未取得分を埋め込み、完走した時点でカーソルを保存して通常の差分同期に戻る。
+  - `MAX(updated_on)` を起点にする旧来の処理と、不正な `updated_on` のときの警告ログは不要になったため削除した。`db.py` の `get_latest_updated_on` は `sync.py` からは使われなくなったが、関数とその単体テストは残した。
+- テスト（`tests/test_sync.py`・`tests/test_db.py`）：
+  - 追加：`test_incremental_after_interrupted_full_fills_missing_issues`。30件を ID 順にページ取得する偽の Redmine で、`full` を4ページ目（offset 15）で失敗させた後に `incremental` を実行する。カーソルがない場合と、7日分の疎通同期でカーソル記録済みの場合の2パターンで、次のことを確認する。
+    - 中断した `full` の後にカーソルが残らない。
+    - 次の `incremental` で30件すべてがそろい、埋め込むのは未取得分だけ。
+    - その次の `incremental` は新しいカーソルを起点に戻る。
+  - 置き換え：`MAX(updated_on)` を前提にした2件（`test_incremental_sync_legacy_db_fallback_clamps_future_timestamp`、`test_incremental_sync_legacy_fallback_handles_empty_or_invalid_updated_on`）を、`test_incremental_without_cursor_scans_lookback_window_and_skips_unchanged` に置き換えた（カーソルのない DB で `lookback_cutoff` が起点になり、変更のないチケットをスキップすることを確認する）。
+  - 追加：`delete_sync_state` の単体テスト（`tests/test_db.py`）。
+  - 修正前の `sync.py`・`db.py` に戻すと、新しいテスト3件（パラメータ化を含む）はすべて失敗することを確認した（起点が `MAX(updated_on)` になる、未取得分が残る、中断した `full` の後にカーソルが残る）。
+  - テストを書く途中で、期待値の誤り（疎通同期で ID 20 が取得済みのため、5件単位の保存に届かない ID 16〜19 が未保存になる）に気づき、期待値を確実に保存される範囲に直した。実装の不具合ではない。
+- 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`92 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。`git diff --check`：異常なし。
+- ドキュメント：
+  - 「`full` が中断したら `full` を再実行する」という必須の手順を、「次の日次同期が自動で補う（その回は約4分の一覧取得と未取得分の埋め込みで時間がかかる）。すぐ補いたい場合は `full` を再実行する」に改めた。
+  - 新たに注意書きを加えた：`--force-reembed` 付きの `full` が中断した場合は、必ず `--force-reembed` 付きで `full` を再実行する。`incremental` は `updated_on` が変わらないチケットを再計算しないため、再計算前のベクトルが混在したまま残る（修正前も同じ制約だったが、記載がなかった）。
+- 未検証：HX90 実機・実 Redmine での動作。
+
+### [OPEN] PR のレビュー・マージと HX90 への反映
+
+- 次の作業と担当：
+  1. メンテナー：PR をレビューし、マージを判断する。マージで Issue #5 が閉じる。
+  2. メンテナー：マージ後、HX90 で最新の `main` を取り込む。現在の DB はカーソルが記録済みなので、追加の作業は不要。

@@ -15,6 +15,7 @@ from redmine_rag.db import (
     blob_to_vector,
     count_issues,
     delete_issues,
+    delete_sync_state,
     get_latest_updated_on,
     get_sync_state,
     init_db,
@@ -200,6 +201,11 @@ def test_sync_state_and_list_issue_updated_on(tmp_path: Path) -> None:
 
         set_sync_state(conn, "last_successful_sync_at", "2026-12-11T00:00:00Z")
         assert get_sync_state(conn, "last_successful_sync_at") == "2026-12-11T00:00:00Z"
+
+        delete_sync_state(conn, "last_successful_sync_at")
+        assert get_sync_state(conn, "last_successful_sync_at") is None
+        delete_sync_state(conn, "last_successful_sync_at")  # absent key is a no-op
+        set_sync_state(conn, "last_successful_sync_at", "2026-12-11T00:00:00Z")
 
         upsert_issues(
             conn,
