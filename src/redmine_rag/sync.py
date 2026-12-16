@@ -126,9 +126,13 @@ def trigger_reload(
     timeout: float = 30.0,
     transport: httpx.BaseTransport | None = None,
 ) -> int:
-    """Send POST /admin/reload to refresh the search server's memory snapshot."""
+    """Send POST /admin/reload to refresh the search server's memory snapshot.
+
+    ``trust_env=False`` keeps HTTP(S)_PROXY / ALL_PROXY from routing the loopback
+    request through a proxy, which would otherwise fail with ReloadError.
+    """
     try:
-        with httpx.Client(timeout=timeout, transport=transport) as http_client:
+        with httpx.Client(timeout=timeout, transport=transport, trust_env=False) as http_client:
             response = http_client.post(reload_url)
     except httpx.TransportError as exc:
         raise ReloadError(f"Failed to connect to reload endpoint {reload_url}: {exc}") from exc

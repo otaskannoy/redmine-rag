@@ -725,3 +725,46 @@
 - 次の作業と担当：
   1. メンテナー：全件 DB での検索確認と WinSW 常駐サービス等の配備（[20261216-hx90ok](devlog-0001.md#20261216-hx90ok) の残作業）の後、案内文を送付し、事例を収集・分類する。
   2. メンテナー：[20261216-hxbat5](devlog-0001.md#20261216-hxbat5) と [20261216-psenv3](devlog-0001.md#20261216-psenv3) は、LLM 名の記載を必須化した `c46ae40`（2026-12-16 13:20）より後のセッションだが、担当欄が「AI」のみとなっている。担当した LLM が判明すれば `[CORRECTION]` で追記し、判明しなければ `LLM不明` として訂正する。
+
+## 20261216-eh4fht
+
+- 日時：2026-12-16 20:34 +09:00
+- 担当：メンテナー（人：採否判断）、Claude Opus 5.5 / Claude Code（指摘の再評価・実装・テスト・記録）
+- テーマ：2回目全体レビュー指摘の採否と、指摘2（日次 `--prune`）・指摘3（reload のプロキシ回避）の実装
+- 課題：full-review-2
+- 確認した統合先のコミット：03a6e80（`origin/main`）。作業ブランチ `fix/review2-daily-prune-reload-proxy`
+- 前提・参照：[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)（指摘の元記録）、[20261216-hx90ok](devlog-0001.md#20261216-hx90ok)（実機での全件同期・`prune` 所要時間）
+- 引継ぎ：指摘2・3を実装しコミット済み。push はメンテナーが Windows 側から行い、その後 PR を作成する。指摘1・4・5の採否はメンテナーの判断待ち（下記 [PROPOSAL]）。
+
+### [DECISION] 指摘2・3を採用する
+
+- 承認者と根拠：メンテナー。本セッションでの「指摘2と3を実装してPR作成まで進めて」という指示による。
+- 適用範囲と反映先：
+  - 指摘2：日次タスクを `--mode incremental --prune` とする。[deploy/winsw/README.md](../../deploy/winsw/README.md)、[README.md](../../README.md)、[docs/design.md](../design.md)（3.2・5.1）へ反映。
+  - 指摘3：`trigger_reload` の `httpx.Client` に `trust_env=False` を指定する。[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)、[docs/design.md](../design.md)（3.2）へ反映。
+
+### [FACT] 指摘2・3の実装内容と検証結果
+
+- 指摘2：コード変更なし（`--prune` は `incremental` と併用可能な既存オプション）。`src/redmine_rag/sync.py` の `sync_issues` を読み、`--mode incremental --prune` では差分更新とカーソル保存の後に `prune` を行い、最後に1回だけ reload することを確認した。`set_sync_state` と `delete_issues` はそれぞれ `with conn:` でコミットされるため、`prune` が安全ガードで中断しても差分更新の結果は残る。ドキュメントでは週次の `--mode prune` を日次タスクへ統合し、`--mode prune` 単独は手動確認用とした。
+- 指摘3：httpx 0.29.0 の `Client.__init__` は `allow_env_proxies = trust_env and transport is None` としている。本番の `trigger_reload` は `transport=None` で呼ばれるため、プロキシ環境変数があると `127.0.0.1` 宛ての要求がプロキシへ送られる。`trust_env=False` を指定して修正した。
+- 追加テスト：`tests/test_sync.py::test_trigger_reload_ignores_proxy_env`（`HTTP_PROXY`・`http_proxy`・`ALL_PROXY` の3パターン）。本番と同じく `transport=None` でクライアントを生成し、直接接続用の transport だけをモックに差し替える。修正前のコードでは3件とも `ReloadError` で失敗し、修正後は通過することを確認した。なお `transport` を渡す既存テストの方式では、httpx が環境変数のプロキシを無効にするため、この不具合を検出できない。
+- 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`90 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。`git diff --check`：異常なし。
+- 未検証：HX90 実機（Windows）でのタスクスケジューラ実行と、HX90 にプロキシ環境変数が設定されているかの確認。
+
+### [PROPOSAL] 指摘1・4・5の採否案（メンテナー未承認）
+
+- 指摘1（中断した `full` の後の `incremental` で未取得分が欠落する）：**採用（優先度を下げる）**。初回全件同期は完走しており（[20261216-hx90ok](devlog-0001.md#20261216-hx90ok)）、現在の DB には影響がない。ただし DB を作り直すとき（モデルの変更や破損など）に `full` が中断すると再発する。まず README に「`full` が中断したら `full` を再実行する」と追記し、コードの修正（design.md 3.2 の変更を伴う）は後で行う。
+- 指摘4（ページの取得中に先行チケットが6件以上消えると読み飛ばす）：**不採用（見送り）**。取得順は `sort=id:asc`（`src/redmine_rag/redmine.py`）のため、更新では一覧から外れない。外れるのは削除・非公開化・プロジェクト移動のときだけで、1ページを処理する間（約2分）に6件以上起きる可能性は低い。`prune` 中に起きると読み飛ばしたチケットを誤って削除するが、次の `full` で戻るため影響は限られる。
+- 指摘5（細かい点）：一部を採用する。
+  - **採用**：`redmine-rag-seed` の既定の投入先を変える（`src/redmine_rag/seed.py` の `parse_args` は `DB_PATH` を既定値に使うため、本番環境で実行すると本番 DB にダミーデータが混ざる）。
+  - **採用（社内試用の前）**：UI の入力欄に4000文字の上限を表示し、超過時のメッセージを分かりやすくする。更新日時を JST で表示する。
+  - **採用**：同期ロック・ページ重複・`Retry-After` の上限・`custom_fields_text` の JSON 形式を design.md へ反映する。
+  - **任意**：CI の追加（1人での保守で、毎回ローカルでテストを実行しているため）。
+
+### [OPEN] push・PR作成と残る指摘の採否
+
+- 確認済みの範囲：上記の自動テストと静的検査まで。
+- 次の作業と担当：
+  1. メンテナー：Windows 側から `fix/review2-daily-prune-reload-proxy` を push する。その後 Claude Code が PR を作成する。
+  2. メンテナー：HX90 のタスクスケジューラへ日次タスク（`--mode incremental --prune`）を登録する。
+  3. メンテナー：上記 [PROPOSAL] の指摘1・4・5の採否を判断する。

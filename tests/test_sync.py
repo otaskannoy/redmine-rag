@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 import numpy as np
@@ -33,6 +34,7 @@ from redmine_rag.sync import (
     SyncLockError,
     _acquire_sync_lock,
     sync_issues,
+    trigger_reload,
 )
 
 
@@ -1059,3 +1061,30 @@ def test_full_sync_reports_progress_even_when_all_issues_are_skipped(tmp_path: P
     assert summary.skipped_unchanged == 3
     assert summary.upserted == 0
     assert progress_calls == [(2, 0), (3, 0)]
+
+
+@pytest.mark.parametrize("proxy_var", ["HTTP_PROXY", "http_proxy", "ALL_PROXY"])
+def test_trigger_reload_ignores_proxy_env(monkeypatch: pytest.MonkeyPatch, proxy_var: str) -> None:
+    for var in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv(proxy_var, "http://proxy.invalid:3128")
+    reload_hosts: list[str] = []
+
+    def reload_handler(request: httpx.Request) -> httpx.Response:
+        reload_hosts.append(request.url.host)
+        return httpx.Response(200, json={"issues": 7})
+
+    class _DirectTransportClient(httpx.Client):
+        """Build the client exactly as production does (transport=None, so env
+        proxies are honoured unless trust_env=False), then replace only the
+        direct transport. A proxy mount, if any, would still take precedence
+        and fail to reach proxy.invalid."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._transport = httpx.MockTransport(reload_handler)
+
+    monkeypatch.setattr(httpx, "Client", _DirectTransportClient)
+
+    assert trigger_reload("http://127.0.0.1:8000/admin/reload") == 7
+    assert reload_hosts == ["127.0.0.1"]

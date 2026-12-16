@@ -7,7 +7,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 社内Redmineのチケットを埋め込みベクトル化しておき、問い合わせ文を入力すると、意味的に近い過去チケットを関連性の高い順に5件（タイトルとURL）表示するツールです。
 
 - 埋め込みモデル（`cl-nagoya/ruri-v3-310m`）は Python 内の `sentence-transformers`（PyTorch CPU）でローカル実行するため、チケット内容が外部サービスに送信されません
-- プライベートチケット（`is_private: true`）は同期時に自動でエンベディング・DB保存の対象外とし、後からプライベートに変更されたチケットも差分同期・整合性チェックで検索対象から削除します
+- プライベートチケット（`is_private: true`）は同期時に自動でエンベディング・DB保存の対象外とし、後からプライベートに変更されたチケットも検索対象から削除します（非公開チケットを閲覧できる API キーでは差分同期で、閲覧できない推奨構成の API キーでは整合性チェックで削除されるため、日次同期で `--prune` を併用します）
 - `llama.cpp` や Ollama などの外部推論サーバーの構築・モデルの手動配置は不要です（初回実行時に Hugging Face Hub から自動ダウンロードされます）
 - 検索UIは社内LAN内からブラウザでアクセスするシンプルなWebページです
 
@@ -61,8 +61,8 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 
 ### 運用・検証用コマンド
 
-- 日次差分更新（完了後に `POST /admin/reload` を実行）: `uv run redmine-rag-sync --mode incremental`
-- 定期整合性チェック（削除・権限変更分の除外）: `uv run redmine-rag-sync --mode prune`
+- 日次差分更新＋整合性チェック（完了後に `POST /admin/reload` を実行）: `uv run redmine-rag-sync --mode incremental --prune`
+- 整合性チェックのみ（削除・非公開化・権限変更分の除外）: `uv run redmine-rag-sync --mode prune`
 - CPU推論ベンチマーク: `uv run redmine-rag-bench`
 - Windows 11 でのサービス常駐（WinSW）およびタスクスケジューラ設定は [deploy/winsw/README.md](deploy/winsw/README.md) を参照してください
 

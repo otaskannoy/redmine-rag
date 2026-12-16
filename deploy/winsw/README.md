@@ -27,7 +27,7 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
 
 ## 2. 定期同期・整合性チェック（タスクスケジューラ）
 
-日次差分更新（`--mode incremental`）および定期的な削除・権限変更分の除外（`--mode prune`）は、Windows タスクスケジューラから実行します。
+日次の差分更新と、削除・非公開化・権限変更分の除外（整合性チェック）は、Windows タスクスケジューラから `--mode incremental --prune` で毎日実行します。
 
 - 実行プログラム: `<リポジトリパス>\.venv\Scripts\redmine-rag-sync.exe`
 - 開始場所: `<リポジトリパス>`
@@ -47,11 +47,14 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
   ```powershell
   uv run redmine-rag-sync --mode full --no-reload
   ```
-- **日次差分更新**（毎日深夜に実行、完了後に自動で `POST /admin/reload` を実行）:
+- **日次差分更新＋整合性チェック**（毎日深夜に実行。差分更新の後に、削除済み・非公開化・権限変更されたチケットを DB から除外し、完了後に自動で `POST /admin/reload` を実行）:
   ```text
-  --mode incremental
+  --mode incremental --prune
   ```
-- **週次整合性チェック**（削除済み・権限変更されたチケットを DB から除外しリロード。安全ガードとして削除率 50% 超では中断するため、意図的な大量削除時は `--max-prune-ratio` または `--force-prune` を使用）:
+  - 推奨構成（非公開チケットを閲覧できない専用ユーザーの API キー）では、非公開化されたチケットは差分更新の応答に現れず、整合性チェックでのみ削除されます。`--prune` を付けないと、非公開化の反映が次の整合性チェックまで遅れます。
+  - 整合性チェックは公開チケット ID 一覧（更新日5年以内）を全ページ取得するため、HX90 実機で約4分かかります（埋め込みは行いません）。
+  - 安全ガードとして、Redmine が0件を返した場合（`--allow-empty-prune` で解除）や削除率が 50% を超える場合（`--max-prune-ratio` / `--force-prune` で解除）は中断し、タスクは失敗で終了します。中断しても差分更新の結果は保存済みです。
+- **整合性チェックのみ**（手動で確認したい場合）:
   ```text
   --mode prune
   ```
