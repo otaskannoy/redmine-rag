@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class RedmineAPIError(RuntimeError):
@@ -197,60 +200,71 @@ class RedmineClient:
 
         offset = 0
         page_index = 0
-        while True:
-            if page_index > 0 and self._request_interval > 0:
-                self._sleep_fn(self._request_interval)
+        missing_is_private = 0
+        try:
+            while True:
+                if page_index > 0 and self._request_interval > 0:
+                    self._sleep_fn(self._request_interval)
 
-            params: dict[str, str | int] = {
-                "status_id": "*",
-                "limit": page_size,
-                "sort": "id:asc",
-                "offset": offset,
-            }
-            if updated_since is not None:
-                params["updated_on"] = format_redmine_since(updated_since)
-            if cleaned_project:
-                params["project_id"] = cleaned_project
+                params: dict[str, str | int] = {
+                    "status_id": "*",
+                    "limit": page_size,
+                    "sort": "id:asc",
+                    "offset": offset,
+                }
+                if updated_since is not None:
+                    params["updated_on"] = format_redmine_since(updated_since)
+                if cleaned_project:
+                    params["project_id"] = cleaned_project
 
-            payload = self._get_json("/issues.json", params)
-            raw_issues = payload.get("issues")
-            if raw_issues is None:
-                raise RedmineAPIError("Missing 'issues' field in Redmine response")
-            if not isinstance(raw_issues, list):
-                raise RedmineAPIError("Invalid 'issues' field type in Redmine response")
-            if not raw_issues:
-                break
+                payload = self._get_json("/issues.json", params)
+                raw_issues = payload.get("issues")
+                if raw_issues is None:
+                    raise RedmineAPIError("Missing 'issues' field in Redmine response")
+                if not isinstance(raw_issues, list):
+                    raise RedmineAPIError("Invalid 'issues' field type in Redmine response")
+                if not raw_issues:
+                    break
 
-            for raw_item in raw_issues:
-                if not isinstance(raw_item, dict) or "id" not in raw_item:
-                    raise RedmineAPIError("Malformed issue entry in Redmine response")
-                issue_id = int(raw_item["id"])
-                raw_desc = raw_item.get("description")
-                project_obj = raw_item.get("project")
-                parsed_project_id = (
-                    int(project_obj["id"])
-                    if isinstance(project_obj, dict) and "id" in project_obj
-                    else None
+                for raw_item in raw_issues:
+                    if not isinstance(raw_item, dict) or "id" not in raw_item:
+                        raise RedmineAPIError("Malformed issue entry in Redmine response")
+                    issue_id = int(raw_item["id"])
+                    raw_desc = raw_item.get("description")
+                    project_obj = raw_item.get("project")
+                    parsed_project_id = (
+                        int(project_obj["id"])
+                        if isinstance(project_obj, dict) and "id" in project_obj
+                        else None
+                    )
+                    if "is_private" not in raw_item:
+                        missing_is_private += 1
+                    yield RedmineIssue(
+                        id=issue_id,
+                        subject=str(raw_item.get("subject", "")),
+                        description=str(raw_desc) if raw_desc is not None else None,
+                        updated_on=str(raw_item.get("updated_on", "")),
+                        url=f"{self.base_url}/issues/{issue_id}",
+                        project_id=parsed_project_id,
+                        category=_parse_category(raw_item.get("category")),
+                        custom_fields=_parse_custom_fields(raw_item.get("custom_fields")),
+                        is_private=bool(raw_item.get("is_private", False)),
+                    )
+
+                offset += len(raw_issues)
+                total_count = payload.get("total_count")
+                if isinstance(total_count, int) and offset >= total_count:
+                    break
+                if total_count is None and len(raw_issues) < page_size:
+                    break
+                page_index += 1
+        finally:
+            if missing_is_private > 0:
+                logger.warning(
+                    "Redmine /issues.json response omitted 'is_private' on %d issue(s); "
+                    "treated as public. Verify API key permissions.",
+                    missing_is_private,
                 )
-                yield RedmineIssue(
-                    id=issue_id,
-                    subject=str(raw_item.get("subject", "")),
-                    description=str(raw_desc) if raw_desc is not None else None,
-                    updated_on=str(raw_item.get("updated_on", "")),
-                    url=f"{self.base_url}/issues/{issue_id}",
-                    project_id=parsed_project_id,
-                    category=_parse_category(raw_item.get("category")),
-                    custom_fields=_parse_custom_fields(raw_item.get("custom_fields")),
-                    is_private=bool(raw_item.get("is_private", False)),
-                )
-
-            offset += len(raw_issues)
-            total_count = payload.get("total_count")
-            if isinstance(total_count, int) and offset >= total_count:
-                break
-            if total_count is None and len(raw_issues) < page_size:
-                break
-            page_index += 1
 
     def fetch_all_issue_ids(
         self,

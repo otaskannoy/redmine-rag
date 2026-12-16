@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ from redmine_rag.embedding import (
     EMBEDDING_DIM,
     TextEncoder,
     build_query_text,
+    format_custom_fields_text,
 )
 
 
@@ -43,9 +45,28 @@ class SearchHit:
 
 
 def parse_custom_fields_text(text: str | None) -> tuple[tuple[str, str], ...]:
-    """Parse stored 'name: value' lines (supporting multi-line values) into pairs."""
+    """Parse JSON-serialized custom fields or legacy 'name: value' lines into pairs."""
     if text is None or not text.strip():
         return ()
+
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, list) and all(
+            isinstance(item, dict) and "name" in item and "value" in item for item in payload
+        ):
+            json_parsed: list[tuple[str, str]] = []
+            for item in payload:
+                raw_name = item["name"]
+                raw_val = item["value"]
+                name = str(raw_name).strip() if raw_name is not None else ""
+                val = str(raw_val).strip() if raw_val is not None else ""
+                if name and val:
+                    json_parsed.append((name, val))
+            return tuple(json_parsed)
 
     entries: list[tuple[str, list[str]]] = []
     for raw_line in text.splitlines():
@@ -82,9 +103,12 @@ def make_snippet(
     """Collapse whitespace and truncate custom fields + description for snippet display."""
     if max_length <= 0:
         raise ValueError(f"max_length must be positive, got {max_length}")
+    formatted_cf = custom_fields_text or ""
+    if formatted_cf.lstrip().startswith("["):
+        formatted_cf = format_custom_fields_text(parse_custom_fields_text(formatted_cf))
     parts = [
         " ".join(part.split())
-        for part in (custom_fields_text or "", description or "")
+        for part in (formatted_cf, description or "")
         if part.strip()
     ]
     cleaned = " ".join(parts)
@@ -205,9 +229,10 @@ class SearchEngine:
             local_idx = int(raw_local_idx)
             orig_idx = candidate_indices[local_idx]
             issue = snapshot.issues[orig_idx]
+            raw_cfs = parse_custom_fields_text(issue.custom_fields_text)
             parsed_cfs = tuple(
                 (name, make_snippet(val, self._snippet_length))
-                for name, val in parse_custom_fields_text(issue.custom_fields_text)
+                for name, val in raw_cfs
             )
             hits.append(
                 SearchHit(
@@ -221,7 +246,7 @@ class SearchEngine:
                     snippet=make_snippet(
                         issue.description,
                         self._snippet_length,
-                        custom_fields_text=issue.custom_fields_text,
+                        custom_fields_text=format_custom_fields_text(raw_cfs) or None,
                     ),
                 )
             )

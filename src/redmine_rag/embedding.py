@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -47,6 +48,18 @@ def format_custom_fields_text(fields: Sequence[tuple[str, str]]) -> str:
         if name.strip() and value.strip()
     ]
     return "\n".join(lines)
+
+
+def serialize_custom_fields(fields: Sequence[tuple[str, str]]) -> str | None:
+    """Serialize non-empty (name, value) pairs to a JSON array string, or None if empty."""
+    entries = [
+        {"name": name.strip(), "value": value.strip()}
+        for name, value in fields
+        if name.strip() and value.strip()
+    ]
+    if not entries:
+        return None
+    return json.dumps(entries, ensure_ascii=False)
 
 
 def build_document_text(

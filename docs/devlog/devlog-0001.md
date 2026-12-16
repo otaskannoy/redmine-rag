@@ -471,3 +471,40 @@
 - 次の作業と担当：
   1. メンテナー：HX90 実機での `uv sync`・ベンチマーク・7日分疎通同期・WinSW/タスクスケジューラ配備を実施する。
   2. メンテナー：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q) のレビュー指摘7件・サブプロジェクト扱い・Issue #1 残4項目の採否を判断する。
+
+## 20261216-cf2j8k
+
+- 日時：2026-12-16 12:35 +09:00
+- 担当：メンテナー（人）、AI（HX90エンベディング開始前対応の実装・テスト）
+- テーマ：カスタムフィールドJSON構造化保存および `is_private` 欠落時警告の実装
+- 課題：pre-hx90-embedding-fixes
+- 確認した統合先のコミット：fe44e51（`main`）
+- 前提・参照：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)、[20261216-hxdoc1](devlog-0001.md#20261216-hxdoc1)
+- 引継ぎ：HX90 で初回全件エンベディングを開始する前にコード側で必要な 2 点（カスタムフィールドの JSON 構造化保存による往復破損防止、`is_private` 欠落時の警告ログ）を実装・検証済み。また対象プロジェクトにサブプロジェクト自体が存在しないことが確定したため `subproject_id` 除外対応は不要となった。残る開始前確認は HX90 実機でのベンチマークによる `MAX_TEXT_LENGTH` 決定、7日分スモーク同期での `is_private` 応答・APIキー権限確認。
+
+### [DECISION] サブプロジェクト除外対応の不要確定
+
+- 承認者と根拠：メンテナー（2026-12-16 対話にて「対象プロジェクトにサブプロジェクト自体がない」ことを確認）
+- 適用範囲と反映先：
+  - `REDMINE_PROJECT_ID` 指定時の `subproject_id` 除外オプションは実装せず、現行仕様（[src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)）を維持する（[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q) の `[OPEN]` を解消）。
+
+### [FACT] HX90エンベディング開始前対応の実装内容と検証結果
+
+- 更新ファイル：
+  - [src/redmine_rag/embedding.py](../../src/redmine_rag/embedding.py)：`serialize_custom_fields`（JSON配列シリアライズ、空時は `None`）を追加。埋め込み用テキスト生成（`build_document_text` / `format_custom_fields_text`）は従来形式を維持。
+  - [src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)、[src/redmine_rag/seed.py](../../src/redmine_rag/seed.py)：`IssueRecord.custom_fields_text` への保存形式を `serialize_custom_fields` による JSON 配列へ変更。
+  - [src/redmine_rag/search.py](../../src/redmine_rag/search.py)：`parse_custom_fields_text` と `make_snippet` で JSON 配列形式を優先パース・整形し、従来の `name: value` 行テキスト形式への後方互換フォールバックを維持。
+  - [src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)：`RedmineClient.iter_issues()` で `"is_private"` キーが欠落したチケットをカウントし、イテレーション終了時に `WARNING` ログを1回出力するよう追加。
+  - [tests/test_embedding.py](../../tests/test_embedding.py)、[tests/test_search.py](../../tests/test_search.py)、[tests/test_seed.py](../../tests/test_seed.py)、[tests/test_sync.py](../../tests/test_sync.py)、[tests/test_redmine.py](../../tests/test_redmine.py)：JSON 往復（値内のコロン・複数行・空白含む項目名）および `is_private` 欠落警告の単体テストを追加・更新。
+- 実行済み検証（最終コード編集後に実施、`.venv` 構築後に `--frozen --offline` で実行）：
+  - `uv run --frozen --offline pytest -v`：`81 passed`（全81件通過）
+  - `uv run --frozen --offline ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline mypy src tests scripts`：`Success: no issues found`
+  - `.env` 不在確認・`git diff --check` 異常なし。
+
+### [OPEN] HX90実機確認およびレビュー残項目の判断
+
+- 確認済みの範囲：カスタムフィールド構造化保存と `is_private` 欠落警告の実装、自動テスト81件・Linter・型チェック通過、およびサブプロジェクト除外不要の確認完了。
+- 次の作業と担当：
+  1. メンテナー：HX90 実機（PowerShell）で `uv sync`・実機ベンチマーク（`MAX_TEXT_LENGTH` 決定）・7日分スモーク同期（`is_private` 欠落警告の有無・APIキー権限確認）を実施してから初回全件同期を開始する。
+  2. メンテナー：定期運用前または後続で、全体レビュー残項目（#3 ページング読み飛ばし対策、#4 `ruff format`、#5 多重起動防止ロック、#7 細かい点）および Issue #1 残項目の採否を判断する。

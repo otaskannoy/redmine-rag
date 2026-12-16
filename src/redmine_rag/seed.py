@@ -21,7 +21,7 @@ from redmine_rag.embedding import (
     RuriEncoder,
     TextEncoder,
     build_document_text,
-    format_custom_fields_text,
+    serialize_custom_fields,
 )
 
 _DUMMY_CATEGORIES: tuple[str, ...] = ("ユーザーA", "ユーザーB", "ユーザーC", "ユーザーD")
@@ -161,7 +161,7 @@ def generate_dummy_records(
             url=f"{cleaned_base}/issues/{issue_id}",
             updated_on=updated_on,
             category=category,
-            custom_fields_text=format_custom_fields_text(custom_fields),
+            custom_fields_text=serialize_custom_fields(custom_fields),
         )
         generated.append((record, custom_fields))
     return generated

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 
 import httpx
@@ -215,3 +216,76 @@ def test_iter_issues_and_fetch_ids_handle_is_private() -> None:
         ]
         assert client.fetch_all_issue_ids() == {1, 3}
         assert client.fetch_all_issue_ids(exclude_private=False) == {1, 2, 3}
+
+
+def test_iter_issues_logs_warning_once_when_is_private_is_omitted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def missing_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "欠落1",
+                        "description": "OK",
+                        "updated_on": "2026-12-01T00:00:00Z",
+                    },
+                    {
+                        "id": 2,
+                        "subject": "欠落2",
+                        "description": "OK",
+                        "updated_on": "2026-12-02T00:00:00Z",
+                    },
+                ],
+                "total_count": 2,
+            },
+        )
+
+    with (
+        caplog.at_level(logging.WARNING, logger="redmine_rag.redmine"),
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            transport=httpx.MockTransport(missing_handler),
+        ) as client,
+    ):
+        issues = list(client.iter_issues())
+
+    assert len(issues) == 2
+    warnings = [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "omitted 'is_private' on 2 issue(s)" in warnings[0].message
+
+    caplog.clear()
+
+    def present_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 3,
+                        "subject": "明示",
+                        "description": "OK",
+                        "updated_on": "2026-12-03T00:00:00Z",
+                        "is_private": False,
+                    }
+                ],
+                "total_count": 1,
+            },
+        )
+
+    with (
+        caplog.at_level(logging.WARNING, logger="redmine_rag.redmine"),
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            transport=httpx.MockTransport(present_handler),
+        ) as client,
+    ):
+        issues = list(client.iter_issues())
+
+    assert len(issues) == 1
+    assert not [rec for rec in caplog.records if rec.levelno == logging.WARNING]

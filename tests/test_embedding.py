@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from redmine_rag.embedding import (
@@ -11,6 +13,7 @@ from redmine_rag.embedding import (
     build_query_text,
     format_custom_fields_text,
     select_custom_fields,
+    serialize_custom_fields,
 )
 
 
@@ -78,3 +81,20 @@ def test_build_document_text_orders_custom_fields_before_long_description() -> N
         "アプリ停止\n現象: 画面が固まる\n原因: メモリ不足\n対応: 再起動\n詳細ログ"
     )
     assert body.startswith(expected_prefix)
+
+
+def test_serialize_custom_fields_handles_empty_and_special_values() -> None:
+    assert serialize_custom_fields([]) is None
+    assert serialize_custom_fields([(" ", "値"), ("現象", "   ")]) is None
+
+    serialized = serialize_custom_fields(
+        [
+            ("現象", "接続エラー\nERROR: connection refused"),
+            ("対応 内容", " 再起動を実施 "),
+        ]
+    )
+    assert serialized is not None
+    assert json.loads(serialized) == [
+        {"name": "現象", "value": "接続エラー\nERROR: connection refused"},
+        {"name": "対応 内容", "value": "再起動を実施"},
+    ]

@@ -13,7 +13,7 @@ import numpy.typing as npt
 import pytest
 
 from redmine_rag.db import IssueRecord, init_db, open_connection, upsert_issues
-from redmine_rag.embedding import EMBEDDING_DIM
+from redmine_rag.embedding import EMBEDDING_DIM, serialize_custom_fields
 from redmine_rag.search import SearchEngine, make_snippet, parse_custom_fields_text
 
 
@@ -69,6 +69,58 @@ def test_parse_custom_fields_text_handles_multiline_and_blank() -> None:
         ("現象", "エラーが発生 2行目の補足"),
         ("原因", "設定ミス"),
         ("対応", "修正した"),
+    )
+
+
+def test_json_custom_fields_roundtrip_preserves_colons_and_spaced_names(tmp_path: Path) -> None:
+    fields = [
+        ("現象", "接続失敗\nERROR: connection refused"),
+        ("対応 内容", "サービスを再起動"),
+    ]
+    serialized = serialize_custom_fields(fields)
+    assert serialized is not None
+    assert parse_custom_fields_text(serialized) == (
+        ("現象", "接続失敗\nERROR: connection refused"),
+        ("対応 内容", "サービスを再起動"),
+    )
+
+    snippet = make_snippet("補足説明", custom_fields_text=serialized)
+    assert (
+        snippet == "現象: 接続失敗 ERROR: connection refused 対応 内容: サービスを再起動 補足説明"
+    )
+
+    db_path = tmp_path / "json_cf.db"
+    encoder = _KeywordEncoder()
+    engine = SearchEngine(db_path, encoder, snippet_length=200)
+    init_db(db_path)
+    with contextlib.closing(open_connection(db_path)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=10,
+                        subject="VPN障害",
+                        description="詳細メモ",
+                        url="https://redmine.example.com/issues/10",
+                        updated_on="2026-12-10T00:00:00Z",
+                        custom_fields_text=serialized,
+                    ),
+                    encoder.encode_query("VPN"),
+                )
+            ],
+        )
+
+    assert engine.reload() == 1
+    hits = engine.search("VPN", top_k=1)
+    assert len(hits) == 1
+    assert hits[0].custom_fields == (
+        ("現象", "接続失敗 ERROR: connection refused"),
+        ("対応 内容", "サービスを再起動"),
+    )
+    assert (
+        hits[0].snippet
+        == "現象: 接続失敗 ERROR: connection refused 対応 内容: サービスを再起動 詳細メモ"
     )
 
 

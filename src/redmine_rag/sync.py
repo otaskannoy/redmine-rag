@@ -35,8 +35,8 @@ from redmine_rag.embedding import (
     RuriEncoder,
     TextEncoder,
     build_document_text,
-    format_custom_fields_text,
     select_custom_fields,
+    serialize_custom_fields,
 )
 from redmine_rag.redmine import RedmineAPIError, RedmineClient, RedmineIssue, parse_iso_datetime
 
@@ -179,7 +179,7 @@ def sync_issues(
                     url=issue.url,
                     updated_on=issue.updated_on,
                     category=issue.category,
-                    custom_fields_text=format_custom_fields_text(selected_cfs) or None,
+                    custom_fields_text=serialize_custom_fields(selected_cfs),
                 ),
                 vectors[idx],
             )

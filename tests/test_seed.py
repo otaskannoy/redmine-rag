@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,7 @@ import pytest
 
 from redmine_rag.db import count_issues, load_all_issues, open_connection
 from redmine_rag.embedding import EMBEDDING_DIM
+from redmine_rag.search import parse_custom_fields_text
 from redmine_rag.seed import generate_dummy_records, main, seed_dummy_data
 
 
@@ -21,7 +23,9 @@ def test_generate_dummy_records_creates_expected_count_and_urls() -> None:
     assert first_rec.url == "https://redmine.example.com/issues/10001"
     assert first_rec.category == "ユーザーA"
     assert first_rec.custom_fields_text is not None
-    assert "現象:" in first_rec.custom_fields_text
+    parsed_json = json.loads(first_rec.custom_fields_text)
+    assert isinstance(parsed_json, list)
+    assert dict(parse_custom_fields_text(first_rec.custom_fields_text))["現象"]
     assert len(first_cfs) == 3
     assert generated[10][0].subject.endswith("（事例11）")
 

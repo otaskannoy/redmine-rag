@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
@@ -147,7 +148,12 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
         records, matrix = load_all_issues(conn)
         assert [r.id for r in records] == [1, 2, 3]
         assert records[0].category == "ユーザーA"
-        assert records[0].custom_fields_text == "現象: 接続失敗\n原因: 期限切れ\n対応: 証明書再発行"
+        assert records[0].custom_fields_text is not None
+        assert json.loads(records[0].custom_fields_text) == [
+            {"name": "現象", "value": "接続失敗"},
+            {"name": "原因", "value": "期限切れ"},
+            {"name": "対応", "value": "証明書再発行"},
+        ]
         assert records[1].category is None
         assert matrix.shape == (3, EMBEDDING_DIM)
 
