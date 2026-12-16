@@ -217,6 +217,12 @@ def set_sync_state(conn: sqlite3.Connection, key: str, value: str) -> None:
         )
 
 
+def delete_sync_state(conn: sqlite3.Connection, key: str) -> None:
+    """Remove a persisted synchronization state key (no-op if absent)."""
+    with conn:
+        conn.execute("DELETE FROM sync_state WHERE key = ?", (key,))
+
+
 def delete_issues(conn: sqlite3.Connection, issue_ids: Collection[int]) -> int:
     """Delete issues by ID in batches and return the total deleted row count."""
     ids = sorted({int(issue_id) for issue_id in issue_ids})

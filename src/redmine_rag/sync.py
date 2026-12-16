@@ -21,7 +21,7 @@ from redmine_rag.db import (
     IssueRecord,
     count_issues,
     delete_issues,
-    get_latest_updated_on,
+    delete_sync_state,
     get_sync_state,
     init_db,
     list_issue_ids,
@@ -249,30 +249,29 @@ def sync_issues(
             with contextlib.closing(open_connection(db_path)) as conn:
                 if mode in ("incremental", "full"):
                     existing_updated_on: dict[int, str] | None = None
-                    if mode == "incremental":
-                        saved_cursor = get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY)
-                        if saved_cursor is not None:
-                            updated_since: datetime | None = parse_iso_datetime(
-                                saved_cursor
-                            ) - timedelta(minutes=margin_minutes)
-                        else:
-                            latest = get_latest_updated_on(conn)
-                            if latest is not None:
-                                try:
-                                    latest_dt = parse_iso_datetime(latest)
-                                except ValueError:
-                                    logger.warning(
-                                        "Ignoring invalid stored updated_on %r; "
-                                        "falling back to lookback_cutoff.",
-                                        latest,
-                                    )
-                                    updated_since = lookback_cutoff
-                                else:
-                                    effective_dt = min(latest_dt, sync_started_at)
-                                    updated_since = effective_dt - timedelta(minutes=margin_minutes)
-                            else:
-                                updated_since = lookback_cutoff
+                    saved_cursor = (
+                        get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY)
+                        if mode == "incremental"
+                        else None
+                    )
+                    if saved_cursor is not None:
+                        updated_since: datetime | None = parse_iso_datetime(
+                            saved_cursor
+                        ) - timedelta(minutes=margin_minutes)
                     else:
+                        # No cursor means no full scan has completed since the last
+                        # `full` started (or ever). Scan the whole lookback window and
+                        # skip unchanged issues, so an `incremental` run after an
+                        # interrupted `full` resumes it instead of leaving gaps (#5).
+                        if mode == "full":
+                            # Cleared up front (and committed) so that an interrupted
+                            # `full` leaves no cursor behind for `incremental` to trust.
+                            delete_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY)
+                        else:
+                            logger.info(
+                                "No sync cursor recorded; scanning the full lookback window "
+                                "and skipping unchanged issues."
+                            )
                         updated_since = lookback_cutoff
                         if not force_reembed:
                             existing_updated_on = list_issue_updated_on(conn)

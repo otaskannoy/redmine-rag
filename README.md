@@ -44,7 +44,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
      ```powershell
      uv run redmine-rag-sync --mode full --lookback-days 7 --no-reload
      ```
-   - Redmine から全件（既定5年分）同期する場合（`full` モードは `updated_on` が変わらない既存チケットの再エンベディングをスキップするため、中断後の再開や再実行時も高速です。**`full` が途中で失敗・中断した場合は、`incremental` ではなく `full` を再実行してください**（`incremental` では未取得分が補われません）。`REDMINE_CUSTOM_FIELDS`・`MAX_TEXT_LENGTH`・埋め込みモデル等の設定変更を既存チケットへ反映する場合は `--force-reembed` を付与して全件強制再計算してください）:
+   - Redmine から全件（既定5年分）同期する場合（`full` モードは `updated_on` が変わらない既存チケットの再エンベディングをスキップするため、中断後の再開や再実行時も高速です。`full` が途中で失敗・中断した場合は、次の `incremental`（日次同期）が未取得分を自動で補います（その回は全件の一覧取得を行うため時間がかかります）。すぐ補いたい場合は `full` を再実行してください。**ただし `--force-reembed` を付けた `full` が中断した場合は、必ず `--force-reembed` を付けて `full` を再実行してください**（`incremental` は変更のないチケットを再計算しません）。`REDMINE_CUSTOM_FIELDS`・`MAX_TEXT_LENGTH`・埋め込みモデル等の設定変更を既存チケットへ反映する場合は `--force-reembed` を付与して全件強制再計算してください）:
      ```powershell
      uv run redmine-rag-sync --mode full --no-reload
      ```

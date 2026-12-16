@@ -666,8 +666,11 @@ def test_incremental_sync_mid_run_failure_preserves_cursor(tmp_path: Path) -> No
         assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) == "2026-12-15T06:00:00Z"
 
 
-def test_incremental_sync_legacy_db_fallback_clamps_future_timestamp(tmp_path: Path) -> None:
-    db_path = tmp_path / "legacy_cursor.db"
+def test_incremental_without_cursor_scans_lookback_window_and_skips_unchanged(
+    tmp_path: Path,
+) -> None:
+    """A DB with issues but no cursor (e.g. after an interrupted `full`) is rescanned."""
+    db_path = tmp_path / "no_cursor.db"
     init_db(db_path)
     vec = np.zeros(EMBEDDING_DIM, dtype=np.float32)
     vec[0] = 1.0
@@ -678,36 +681,67 @@ def test_incremental_sync_legacy_db_fallback_clamps_future_timestamp(tmp_path: P
                 (
                     IssueRecord(
                         id=1,
-                        subject="未来時刻チケット",
+                        subject="取得済み",
                         description="test",
                         url="https://redmine.example.com/issues/1",
                         updated_on="2099-01-01T00:00:00Z",
                     ),
                     vec,
-                )
+                ),
+                (
+                    IssueRecord(
+                        id=2,
+                        subject="日時欠落",
+                        description="test",
+                        url="https://redmine.example.com/issues/2",
+                        updated_on="",
+                    ),
+                    vec,
+                ),
             ],
         )
+        assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) is None
 
     seen_filters: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen_filters.append(request.url.params["updated_on"])
-        return httpx.Response(200, json={"issues": [], "total_count": 0})
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {"id": 1, "subject": "取得済み", "updated_on": "2099-01-01T00:00:00Z"},
+                    {"id": 2, "subject": "日時あり", "updated_on": "2023-05-01T00:00:00Z"},
+                    {"id": 3, "subject": "未取得", "updated_on": "2023-06-01T00:00:00Z"},
+                ],
+                "total_count": 3,
+            },
+        )
 
+    encoder = _FakeSyncEncoder()
     with RedmineClient(
         "https://redmine.example.com",
         "key",
         transport=httpx.MockTransport(handler),
     ) as client:
-        sync_issues(
+        summary = sync_issues(
             client,
             db_path,
+            encoder=encoder,
             mode="incremental",
-            margin_minutes=5,
+            lookback_days=10,
             now_fn=lambda: datetime(2026, 12, 15, 1, 0, 0, tzinfo=UTC),
         )
 
-    assert seen_filters == [">=2026-12-15T00:55:00Z"]
+    # lookback_cutoff, not MAX(updated_on): issues older than the newest stored one
+    # are still fetched.
+    assert seen_filters == [">=2026-12-05T01:00:00Z"]
+    assert summary.skipped_unchanged == 1
+    assert summary.upserted == 2
+    assert [len(call) for call in encoder.calls] == [2]
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == {1, 2, 3}
+        assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) == "2026-12-15T01:00:00Z"
 
 
 def test_private_issue_deleted_immediately_and_reloaded_on_partial_failure(
@@ -920,89 +954,147 @@ def test_sync_lock_blocks_concurrent_sync_and_releases_after(tmp_path: Path) -> 
     assert summary.total_in_db == 0
 
 
-def test_incremental_sync_legacy_fallback_handles_empty_or_invalid_updated_on(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    db_path = tmp_path / "bad_ts.db"
-    init_db(db_path)
-    vec = np.zeros(EMBEDDING_DIM, dtype=np.float32)
-    vec[0] = 1.0
-    with contextlib.closing(open_connection(db_path)) as conn:
-        upsert_issues(
-            conn,
-            [
-                (
-                    IssueRecord(
-                        id=1,
-                        subject="日時欠落",
-                        description="test",
-                        url="https://redmine.example.com/issues/1",
-                        updated_on="",
-                    ),
-                    vec,
-                )
-            ],
-        )
-
-    seen_filters: list[str] = []
+def _paged_issue_handler(
+    issues: list[dict[str, object]],
+    *,
+    fail_from_offset: int | None = None,
+    requests: list[tuple[str, int]] | None = None,
+) -> httpx.MockTransport:
+    """Fake /issues.json honouring updated_on>=, sort=id:asc, offset and limit."""
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen_filters.append(request.url.params["updated_on"])
-        return httpx.Response(200, json={"issues": [], "total_count": 0})
+        params = request.url.params
+        offset = int(params["offset"])
+        limit = int(params["limit"])
+        since = params["updated_on"].removeprefix(">=")
+        if requests is not None:
+            requests.append((since, offset))
+        if fail_from_offset is not None and offset >= fail_from_offset:
+            return httpx.Response(500, json={"error": "boom"})
+        matched = sorted(
+            (issue for issue in issues if str(issue["updated_on"]) >= since),
+            key=lambda issue: int(str(issue["id"])),
+        )
+        return httpx.Response(
+            200,
+            json={"issues": matched[offset : offset + limit], "total_count": len(matched)},
+        )
 
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.parametrize("with_smoke_cursor", [False, True])
+def test_incremental_after_interrupted_full_fills_missing_issues(
+    tmp_path: Path, with_smoke_cursor: bool
+) -> None:
+    """Regression for #5: `incremental` after an interrupted `full` must not leave gaps."""
+    db_path = tmp_path / "interrupted_full.db"
+    # 30 issues in id order; most were last updated long ago, a few recently.
+    issues: list[dict[str, object]] = [
+        {
+            "id": issue_id,
+            "subject": f"件名{issue_id}",
+            "updated_on": (
+                "2026-12-14T00:00:00Z"
+                if issue_id % 10 == 0
+                else f"2023-01-{issue_id:02d}T00:00:00Z"
+            ),
+        }
+        for issue_id in range(1, 31)
+    ]
+    encoder = _FakeSyncEncoder()
+
+    if with_smoke_cursor:
+        # 7-day smoke run first: records a cursor and stores only the recent issues.
+        with RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            transport=_paged_issue_handler(issues),
+        ) as client:
+            smoke = sync_issues(
+                client,
+                db_path,
+                encoder=encoder,
+                mode="full",
+                lookback_days=7,
+                page_size=10,
+                now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
+            )
+        assert smoke.total_in_db == 3
+        with contextlib.closing(open_connection(db_path)) as conn:
+            assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) == "2026-12-15T00:00:00Z"
+
+    # Full run fails on the 4th page (offset 15, page_size 10, overlap 5).
+    with (
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            max_retries=0,
+            transport=_paged_issue_handler(issues, fail_from_offset=15),
+        ) as client,
+        pytest.raises(RedmineAPIError, match="HTTP 500"),
+    ):
+        sync_issues(
+            client,
+            db_path,
+            encoder=encoder,
+            mode="full",
+            page_size=10,
+            commit_chunk_size=5,
+            now_fn=lambda: datetime(2026, 12, 15, 6, 0, 0, tzinfo=UTC),
+        )
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        stored_before = list_issue_ids(conn)
+        # The interrupted full must leave no cursor behind, even the smoke run's one.
+        assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) is None
+    # Chunks of 5 committed before the failure; ids beyond the 3rd page were never seen.
+    assert stored_before >= set(range(1, 16))
+    assert not stored_before >= set(range(21, 31))
+
+    requests: list[tuple[str, int]] = []
+    encoder.calls.clear()
     with RedmineClient(
         "https://redmine.example.com",
         "key",
-        transport=httpx.MockTransport(handler),
+        transport=_paged_issue_handler(issues, requests=requests),
+    ) as client:
+        summary = sync_issues(
+            client,
+            db_path,
+            encoder=encoder,
+            mode="incremental",
+            page_size=10,
+            now_fn=lambda: datetime(2026, 12, 16, 0, 0, 0, tzinfo=UTC),
+        )
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        assert list_issue_ids(conn) == set(range(1, 31))
+        assert get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY) == "2026-12-16T00:00:00Z"
+    # Scanned from lookback_cutoff (5 years) and only embedded the missing issues.
+    assert {since for since, _ in requests} == {"2021-12-17T00:00:00Z"}
+    missing = set(range(1, 31)) - stored_before
+    assert summary.upserted == len(missing)
+    assert summary.skipped_unchanged == 30 - len(missing)
+    assert sum(len(call) for call in encoder.calls) == len(missing)
+
+    # Back to normal: the next incremental run starts from the new cursor.
+    requests.clear()
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=_paged_issue_handler(issues, requests=requests),
     ) as client:
         sync_issues(
             client,
             db_path,
+            encoder=encoder,
             mode="incremental",
-            lookback_days=10,
-            now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
+            page_size=10,
+            margin_minutes=5,
+            now_fn=lambda: datetime(2026, 12, 17, 0, 0, 0, tzinfo=UTC),
         )
-    assert seen_filters == [">=2026-12-05T00:00:00Z"]
-
-    # Invalid non-empty timestamp should log warning and fall back to lookback_cutoff
-    db_path2 = tmp_path / "invalid_ts.db"
-    init_db(db_path2)
-    with contextlib.closing(open_connection(db_path2)) as conn:
-        upsert_issues(
-            conn,
-            [
-                (
-                    IssueRecord(
-                        id=2,
-                        subject="不正日時",
-                        description="test",
-                        url="https://redmine.example.com/issues/2",
-                        updated_on="not-a-timestamp",
-                    ),
-                    vec,
-                )
-            ],
-        )
-
-    seen_filters.clear()
-    with (
-        caplog.at_level(logging.WARNING, logger="redmine_rag.sync"),
-        RedmineClient(
-            "https://redmine.example.com",
-            "key",
-            transport=httpx.MockTransport(handler),
-        ) as client,
-    ):
-        sync_issues(
-            client,
-            db_path2,
-            mode="incremental",
-            lookback_days=10,
-            now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
-        )
-    assert seen_filters == [">=2026-12-05T00:00:00Z"]
-    assert any("Ignoring invalid stored updated_on" in rec.message for rec in caplog.records)
+    assert {since for since, _ in requests} == {"2026-12-15T23:55:00Z"}
 
 
 def test_full_sync_reports_progress_even_when_all_issues_are_skipped(tmp_path: Path) -> None:
