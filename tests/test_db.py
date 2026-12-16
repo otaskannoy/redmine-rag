@@ -16,7 +16,6 @@ from redmine_rag.db import (
     count_issues,
     delete_issues,
     delete_sync_state,
-    get_latest_updated_on,
     get_sync_state,
     init_db,
     list_issue_ids,
@@ -135,12 +134,11 @@ def test_upsert_and_load_all_issues(tmp_path: Path) -> None:
         assert matrix[1, 2] == pytest.approx(1.0)
 
 
-def test_latest_updated_on_list_ids_and_delete_issues(tmp_path: Path) -> None:
+def test_list_ids_and_delete_issues(tmp_path: Path) -> None:
     db_path = tmp_path / "delete.db"
     init_db(db_path)
 
     with contextlib.closing(open_connection(db_path)) as conn:
-        assert get_latest_updated_on(conn) is None
         assert list_issue_ids(conn) == set()
         assert delete_issues(conn, []) == 0
 
@@ -159,7 +157,6 @@ def test_latest_updated_on_list_ids_and_delete_issues(tmp_path: Path) -> None:
         ]
         upsert_issues(conn, items)
 
-        assert get_latest_updated_on(conn) == "2026-12-03T00:00:00Z"
         assert list_issue_ids(conn) == {1, 2, 3}
 
         deleted = delete_issues(conn, [1, 3, 999])
@@ -236,43 +233,3 @@ def test_sync_state_and_list_issue_updated_on(tmp_path: Path) -> None:
             101: "2026-12-01T10:00:00Z",
             102: "2026-12-02T12:00:00Z",
         }
-
-
-def test_get_latest_updated_on_ignores_empty_strings(tmp_path: Path) -> None:
-    db_path = tmp_path / "empty_ts.db"
-    init_db(db_path)
-
-    with contextlib.closing(open_connection(db_path)) as conn:
-        upsert_issues(
-            conn,
-            [
-                (
-                    IssueRecord(
-                        id=1,
-                        subject="空日時",
-                        description=None,
-                        url="https://redmine.example.com/issues/1",
-                        updated_on="",
-                    ),
-                    _unit_vec(1),
-                )
-            ],
-        )
-        assert get_latest_updated_on(conn) is None
-
-        upsert_issues(
-            conn,
-            [
-                (
-                    IssueRecord(
-                        id=2,
-                        subject="正常日時",
-                        description=None,
-                        url="https://redmine.example.com/issues/2",
-                        updated_on="2026-12-05T09:00:00Z",
-                    ),
-                    _unit_vec(2),
-                )
-            ],
-        )
-        assert get_latest_updated_on(conn) == "2026-12-05T09:00:00Z"

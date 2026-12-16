@@ -987,3 +987,44 @@
 - 次の作業と担当：
   1. メンテナー：HX90 で最新の `main` を取り込む。DB はカーソルが記録済みのため、追加の作業は不要。
   2. メンテナー（2026-12-17、職場環境）：PR #4 のブラウザでの表示確認（確認項目は [20261216-2kticx](devlog-0001.md#20261216-2kticx)）。
+
+## 20261216-hjtoui
+
+- 日時：2026-12-16 21:23 +09:00
+- 担当：メンテナー（人：修正の指示）、Claude Opus 5.5 / Claude Code（ドキュメントと実装の突き合わせ・修正・記録）
+- テーマ：ドキュメントと実装の差異の点検と修正
+- 課題：docs-impl-alignment
+- 確認した統合先のコミット：a11f6be（`origin/main`）。作業ブランチ `docs/align-docs-with-implementation`
+- 前提・参照：[20261216-q81pzw](devlog-0001.md#20261216-q81pzw)（Issue #5 マージ後の状態）
+- 引継ぎ：見つかった差異6件をすべて直し、Issue #5 の修正で不要になった `get_latest_updated_on` を削除した。PR を作成済みで、レビュー待ち。
+
+### [FACT] 点検の範囲と結果
+
+- 点検対象：`README.md`・`docs/design.md`・`deploy/winsw/README.md`・`deploy/winsw/redmine-rag.xml`・`.env.example`・`scripts/set_env.example.ps1` と、`src/redmine_rag/` の `api.py`・`config.py`・`db.py`・`embedding.py`・`redmine.py`・`search.py`・`sync.py`・`benchmark.py`・`static/index.html`。
+- 一致を確認した主な項目：
+  - 環境変数の名前と既定値（`.env.example`・design.md 6.2・README・`config.py`）
+  - 同期の取得条件（`status_id=*`・`limit=100`・`sort=id:asc`・ページ重複5件）
+  - リトライ（最大3回、1・2・4秒、`Retry-After` の上限60秒）と同期ロック
+  - `prune` の安全ガード、非公開チケットの即時削除、カーソルの扱い（Issue #5 の修正後）、reload のプロキシ回避
+  - API の入力制限、レート制限、`/admin/reload` のローカル限定、`workers=1`、Swagger の既定無効、同じスコアの ID 昇順
+  - DB のテーブル構造、WAL、ベクトルが有限値であることの検査、`custom_fields_text` の JSON 形式
+  - WinSW の XML と手順書
+- 見つかった差異と修正内容：
+  1. design.md 3.1 の「`POST /admin/reload` **または DB 更新時刻の検知**」：DB 更新時刻の検知は実装されていない（`search.py` は起動時と `/admin/reload` でのみ読み直す）。記述を削除し、同期バッチ以外で DB を更新した場合は reload か再起動が必要と記載した。
+  2. design.md 6.4 の API 仕様：
+     - 応答の例に `custom_fields` がなかったので追加した。
+     - `top_k` の範囲（1〜50、既定5）と、422・429 を返す条件を追記した。
+     - `snippet` の説明を「本文先頭」から、実装どおり「カスタムフィールドと説明を連結した先頭200文字」に直した。
+     - `score`・`updated_on`・`custom_fields` の内容の説明を加えた。
+  3. `src/redmine_rag/sync.py` のヘルプ文言：
+     - `--margin-minutes` は「前回最終更新日時から」を「前回同期の開始時刻（カーソル）から」に直した。
+     - `--force-reembed` は「full同期時に」を「full、およびカーソルがないときの incremental で有効」に直した（Issue #5 の修正で後者にも効くようになったため）。
+  4. `MAX_TEXT_LENGTH` と問い合わせの上限：API と UI の問い合わせ上限（4000文字）は `MAX_QUERY_LENGTH` の固定値で、`MAX_TEXT_LENGTH` を変えても変わらない。一方 `build_query_text` は問い合わせ文も `MAX_TEXT_LENGTH` で切り詰める。この関係を design.md 3.3・6.2 と README に記載した。
+  5. `HF_HOME`：README・WinSW 手順・`set_env.example.ps1` では設定を推奨しているが、`.env.example` と design.md 6.2 になかった。design.md には「設定項目は `.env.example` のみに定義」とあるため、両方に追加した（値は `./cache/huggingface`）。
+  6. README 冒頭の「5件（タイトルとURL）表示」：現在の画面（5・10・20件を選択でき、カテゴリ・類似度・更新日時（JST）・カスタムフィールドまたはスニペットを表示）に合わせて書き直した。
+- 不要になったコードの削除：`db.py` の `get_latest_updated_on` は、Issue #5 の修正以降どこからも呼ばれていなかったため削除した。専用テスト `test_get_latest_updated_on_ignores_empty_strings` を削除し、`test_latest_updated_on_list_ids_and_delete_issues` からは該当の検査を外して `test_list_ids_and_delete_issues` に改名した。
+- 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`91 passed`（テスト1件の削除による減少）。`ruff check .`・`mypy src tests scripts`：通過。`redmine-rag-sync --help` で新しいヘルプ文言が表示されることを確認した。`git diff --check`：異常なし。
+
+### [OPEN] PR のレビュー・マージ
+
+- 次の作業と担当：メンテナーが PR をレビューし、マージを判断する。

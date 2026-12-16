@@ -401,7 +401,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--margin-minutes",
         type=int,
         default=5,
-        help="差分更新時に前回最終更新日時から引くマージン分数（既定: 5分）",
+        help="差分更新時に前回同期の開始時刻（カーソル）から引くマージン分数（既定: 5分）",
     )
     parser.add_argument(
         "--page-size",
@@ -475,7 +475,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--force-reembed",
         action="store_true",
-        help="full同期時に updated_on が一致する既存チケットも再エンベディングする",
+        help=(
+            "updated_on が一致する既存チケットも再エンベディングする"
+            "（full、およびカーソルがないときの incremental で有効）"
+        ),
     )
     return parser.parse_args(argv)
 
