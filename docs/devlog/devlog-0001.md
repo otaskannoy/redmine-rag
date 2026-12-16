@@ -793,3 +793,102 @@
 - 次の作業と担当：
   1. メンテナー：HX90 で最新の `main` を取り込み、タスクスケジューラに日次タスク（`--mode incremental --prune`）を登録する。
   2. メンテナー：[20261216-eh4fht](devlog-0001.md#20261216-eh4fht) の [PROPOSAL]（指摘1・4・5の採否案）を判断する。
+
+## 20261216-h7vtsx
+
+- 日時：2026-12-16 20:51 +09:00
+- 担当：メンテナー（人：採否判断）、Claude Opus 5.5 / Claude Code（実装・テスト・記録）
+- テーマ：2回目全体レビュー指摘1・4・5の採否確定と実装
+- 課題：full-review-2
+- 確認した統合先のコミット：ce50ef7（`origin/main`、PR #3 マージ後）。作業ブランチ `fix/review2-remaining-items`
+- 前提・参照：[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)（指摘の元記録）、[20261216-eh4fht](devlog-0001.md#20261216-eh4fht)（採否案）
+- 引継ぎ：指摘1（手順の追記）と指摘5（採用分）を実装した。指摘4は見送り、CI は追加しない。指摘1のコード修正は今後の課題として残す。
+
+### [DECISION] 指摘1・4・5の採否
+
+- 承認者と根拠：メンテナー。本セッションでの「指摘1・4・5は提案どおりで進めて」という指示による。対象は [20261216-eh4fht](devlog-0001.md#20261216-eh4fht) の [PROPOSAL]。
+- 適用範囲と反映先：
+  - 指摘1：**採用（優先度を下げる）**。今回は手順として「`full` が中断したら `full` を再実行する」を [README.md](../../README.md)・[deploy/winsw/README.md](../../deploy/winsw/README.md)・[docs/design.md](../design.md) 3.2 に記載する。コードの修正は後で行う。
+  - 指摘4：**不採用（見送り）**。理由（ID 順の取得のため更新では一覧から外れず、6件以上消える頻度が低い）を [docs/design.md](../design.md) 3.2 に記載する。
+  - 指摘5：`redmine-rag-seed` の既定の投入先の変更、UI の文字数上限表示と分かりやすいエラー表示、更新日時の JST 表示、design.md への仕様反映を**採用**する。CI の追加は**今回は行わない**（提案では「任意」）。
+
+### [FACT] 実装内容と検証結果
+
+- 指摘1：README と WinSW 手順に「`full` が途中で失敗・中断した場合は `incremental` ではなく `full` を再実行する」を追記した。design.md 3.2 に理由（カーソルがないときの `incremental` は `MAX(updated_on)` を起点にするため、ID 順の途中で止まった `full` の未取得分を補えない）を記載した。コードは変更していない。
+- 指摘5（seed）：[src/redmine_rag/seed.py](../../src/redmine_rag/seed.py) の既定の投入先を `./data/redmine_rag_seed.db`（`DEFAULT_SEED_DB_PATH`）とし、`DB_PATH` 環境変数を参照しないようにした。ダミーの ID は 10001 から始まるため、本番 DB へ投入すると実チケットを上書きしうる（`generate_dummy_records` の `issue_id = 10001 + idx` による）。README の手順は、ダミー用 DB を検索サーバーで参照するための `$env:DB_PATH` の設定例を加えた。テスト `test_seed_default_db_path_ignores_db_path_env` を追加した。
+- 指摘5（UI）：[src/redmine_rag/static/index.html](../../src/redmine_rag/static/index.html)
+  - 入力欄の下に「N / 4000 文字」を表示し、超過時は赤字にする。超過したまま検索すると、送信せずに「4000 文字以内で入力してください（現在 N 文字）」と表示する。文字数はサーバーの `len()` と合わせるため、コードポイント数（`Array.from`）で数える。
+  - HTTP 422 は文字数上限の案内、HTTP 429 は「少し待ってから再度」の案内を表示する。
+  - 更新日時を `Intl.DateTimeFormat`（`timeZone: "Asia/Tokyo"`）で「2026/12/16 18:05 (JST)」の形式に変換する。解釈できない値はそのまま表示する。
+  - 上限値は `data-max-length` 属性に持たせ、`tests/test_api.py` で API の `MAX_QUERY_LENGTH` と一致することを検査する。
+- 指摘5（design.md）：同期ロック（`<DBファイル名>.sync.lock`）、ページ重複（5件）、Redmine API のリトライ（最大3回、指数バックオフ、`Retry-After` の上限60秒）、`custom_fields_text` の JSON 形式を追記した。いずれも `src/redmine_rag/sync.py`・`redmine.py`・`embedding.py`・`search.py` の現在の実装を読んで記載した。
+- 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`91 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。`git diff --check`：異常なし。UI のスクリプトは Node.js で構文を確認し、日時の変換結果（`2026-12-16T09:05:00Z` → `2026/12/16 18:05`）とコードポイント数の数え方を確認した。
+- 未検証：ブラウザでの実際の表示と操作。
+
+### [OPEN] PR のレビュー・マージと、指摘1のコード修正
+
+- 次の作業と担当：
+  1. メンテナー：PR をレビューし、ブラウザで文字数表示・エラー表示・JST 表示を確認したうえでマージを判断する。
+  2. 担当未定（メンテナーが割り当てる）：指摘1のコード修正（`full` 開始時にカーソルを削除し、カーソルのない `incremental` は `lookback_cutoff` を起点に `updated_on` が一致するチケットをスキップする案。design.md 3.2 の変更を伴う）。
+
+## 20261216-82vnae
+
+- 日時：2026-12-16 20:56 +09:00
+- 担当：メンテナー（人：PR レビュー依頼）、Claude Opus 5.5 / Claude Code（レビュー確認・軽微指摘の反映）
+- テーマ：PR #4（2回目レビュー指摘1・5）のレビュー対応
+- 課題：full-review-2
+- 確認した統合先のコミット：ce50ef7（`origin/main`）。PR の head は ff435a1
+- 前提・参照：[PR #4](https://github.com/otaskannoy/redmine-rag/pull/4)、[20261216-h7vtsx](devlog-0001.md#20261216-h7vtsx)
+- 引継ぎ：レビューの結論は「マージ可（ブラウザでの表示確認後に）」。軽微指摘3件のうち2件を反映した。マージはメンテナーのブラウザ確認を待つ。
+
+### [FACT] PR #4 のレビュー結果と対応
+
+- レビュー：PR #4 へのコメント（メンテナーのアカウントから投稿。本文の記載によれば Muse によるレビュー。差分とテスト内容の静的確認で、テストの再実行はしていない）。結論は「マージ可。ただしブラウザでの文字数表示・エラー表示・JST 表示を確認してからマージする」。
+- 軽微指摘1（design.md の欠落理由がカーソル未記録時に偏っている）：**反映した**。`full` は失敗時にカーソルを更新しないため、カーソルが記録済みのときも、以前のカーソル（例：7日分の疎通同期の完了時刻）を起点にする `incremental` では未取得分を補えない（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd) の再現結果とも一致）。[docs/design.md](../design.md) 3.2 を両方の場合を書く形に直した。
+- 軽微指摘2（HTTP 422 の案内が、カテゴリの文字数超過など、問い合わせ内容以外のエラーでも文字数上限の案内になる）：**反映した**。FastAPI の 422 応答の `detail[].loc` の末尾で項目を判別し、`category` ならカテゴリの上限（200文字）、`query` なら問い合わせ内容の上限（1〜4000文字）、それ以外は「入力内容を確認してください」と表示する。カテゴリ入力欄に `data-max-length="200"` を持たせ、`tests/test_api.py` で API の `MAX_CATEGORY_LENGTH` と一致することを検査する。
+  - 422 応答の `loc` は、FastAPI の TestClient で確認した（4001文字の `query` → `['body', 'query']`、201文字の `category` → `['body', 'category']`、空白だけの `query` → `['body', 'query']`）。
+  - UI の関数は Node.js で DOM を模して確認した（`category`・`query`・`top_k`・JSON でない応答の4パターンで、それぞれ意図した文言になる。429・500 の文言と、JST 変換・解釈できない値・空の値の表示も確認した）。
+- 軽微指摘3（指摘1のコード修正が担当未定のまま devlog にだけ残っている。Issue などで追跡するとよい）：メンテナーの指示により [Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5) を作成した（原因・再現結果・修正案・完了条件を記載。担当は未定）。
+- 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`91 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。`git diff --check`：異常なし。
+- 未検証：ブラウザでの実際の表示と操作。
+
+### [OPEN] ブラウザでの確認・マージと、指摘1のコード修正の追跡
+
+- 次の作業と担当：
+  1. メンテナー：ブラウザで文字数表示・エラー表示・JST 表示を確認し、PR #4 のマージを判断する。
+  2. 担当未定（メンテナーが割り当てる）：指摘1のコード修正（[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5)）。
+
+## 20261216-2kticx
+
+- 日時：2026-12-16 21:03 +09:00
+- 担当：メンテナー（人：マージ判断）、Claude Opus 5.5 / Claude Code（再レビューの確認・記録・マージ）
+- テーマ：PR #4 の再レビュー確認と、ブラウザ確認前のマージ
+- 課題：full-review-2
+- 確認した統合先のコミット：ce50ef7（`origin/main`）。PR の head は 729ce49
+- 前提・参照：[PR #4](https://github.com/otaskannoy/redmine-rag/pull/4)、[20261216-82vnae](devlog-0001.md#20261216-82vnae)、[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5)
+- 引継ぎ：本コミットを含めて PR #4 を `main` へマージする。ブラウザでの表示確認はマージ後、2026-12-17 にメンテナーが職場環境で行う。不具合があれば新しい PR で直す。
+
+### [FACT] PR #4 の再レビュー結果
+
+- レビュー：PR #4 への2件目のコメント（メンテナーのアカウントから投稿。本文の記載によれば Muse によるレビュー。対象は `f503181` までで、差分とテスト内容の静的確認。テストの再実行とブラウザでの表示確認はしていない）。結論は「マージ可。ただしブラウザでの文字数表示・エラー表示・JST 表示を確認してからマージする」。
+  - 前回の軽微指摘3件（design.md の欠落理由、422 の案内の項目別表示、指摘1の追跡）は対応済みと確認された。
+  - 2コミット目はドキュメントと UI のエラー表示のみで、同期・seed などのロジックへの回帰はないとされた。
+  - 新たな軽微指摘：`query` と `category` が同時に不正な場合は、カテゴリの案内が優先して表示される（レビューでも実害は小さいとされた）。
+- 対応しない判断の根拠：UI は `query` が空の場合と4000文字を超える場合を送信前に止める（`runSearch`）。このため、`query` と `category` が同時に 422 になる状況は通常の操作では起きない。コードは変更していない。
+- `729ce49`（[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5) の番号を開発ログ・引継ぎサマリへ記録しただけのコミット）は、この再レビューの対象外。
+- これまでの検証（[20261216-82vnae](devlog-0001.md#20261216-82vnae)）：`pytest -q`：`91 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。UI の関数は Node.js で DOM を模して確認済み。
+
+### [DECISION] ブラウザでの表示確認の前に PR #4 をマージする
+
+- 承認者と根拠：メンテナー。本セッションでの「今は自宅の環境なので確認できない。明日確認するので、ログに全部記録してマージして」という指示による。
+- 適用範囲と反映先：PR #4（本コミットを含む）を `main` へマージする。ブラウザでの表示確認は、マージ前の条件からマージ後の確認作業へ移す。下記 [OPEN] で追跡する。
+
+### [OPEN] マージ後のブラウザ確認（2026-12-17 予定）
+
+- 確認済みの範囲：自動テスト・静的検査と、Node.js で DOM を模した UI 関数の確認まで。実際のブラウザでの表示と操作は未確認。
+- 次の作業と担当：
+  1. メンテナー（2026-12-17、職場環境）：最新の `main` で検索サーバーを起動し、ブラウザで次を確認する。不具合があれば新しい PR で直す。
+     - 入力欄の下に「N / 4000 文字」が表示され、入力に合わせて更新される。4000文字を超えると赤字になり、検索ボタンを押すと送信されずに文字数超過の案内が出る。
+     - カテゴリに201文字以上を入れて検索すると、カテゴリの上限（200文字）の案内が出る。
+     - 検索結果の更新日時が「YYYY/MM/DD HH:MM (JST)」の形式で、Redmine 上の更新日時と一致する。
+  2. 担当未定（メンテナーが割り当てる）：指摘1のコード修正（[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5)）。

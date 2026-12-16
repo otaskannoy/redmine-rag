@@ -71,6 +71,16 @@
       font: inherit;
       resize: vertical;
     }
+    .char-count {
+      text-align: right;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .char-count.over {
+      color: var(--error-text);
+      font-weight: 600;
+    }
     .controls {
       display: flex;
       justify-content: space-between;
@@ -252,8 +262,11 @@
           id="query-input"
           name="query"
           placeholder="例: VPNに接続しようとすると証明書エラーが出てつながらない"
+          data-max-length="4000"
+          aria-describedby="query-count"
           required
         ></textarea>
+        <div id="query-count" class="char-count" aria-live="polite"></div>
         <div class="controls">
           <div class="controls-left">
             <label for="category-input" style="margin: 0; font-weight: normal;">カテゴリ:</label>
@@ -263,6 +276,7 @@
               type="search"
               list="category-options"
               placeholder="すべて（選択・部分一致）"
+              data-max-length="200"
             >
             <datalist id="category-options"></datalist>
             <label for="topk-select" style="margin: 0; font-weight: normal;">表示件数:</label>
@@ -294,6 +308,68 @@
     const statusText = document.getElementById("status-text");
     const errorBox = document.getElementById("error-box");
     const resultsContainer = document.getElementById("results-container");
+    const queryCount = document.getElementById("query-count");
+    const maxQueryLength = Number(queryInput.dataset.maxLength);
+    const maxCategoryLength = Number(categoryInput.dataset.maxLength);
+    const updatedOnFormatter = new Intl.DateTimeFormat("ja-JP", {
+      timeZone: "Asia/Tokyo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    // Count code points, matching the server's len()-based max_length check.
+    function charLength(text) {
+      return Array.from(text).length;
+    }
+
+    function updateQueryCount() {
+      const length = charLength(queryInput.value.trim());
+      queryCount.textContent = length + " / " + maxQueryLength + " 文字";
+      queryCount.classList.toggle("over", length > maxQueryLength);
+    }
+
+    function formatUpdatedOn(raw) {
+      const parsed = new Date(raw);
+      if (!raw || Number.isNaN(parsed.getTime())) {
+        return raw || "不明";
+      }
+      return updatedOnFormatter.format(parsed) + " (JST)";
+    }
+
+    // Names of the request fields FastAPI rejected (last element of each detail[].loc).
+    async function rejectedFields(res) {
+      try {
+        const data = await res.json();
+        if (Array.isArray(data.detail)) {
+          return data.detail
+            .filter((entry) => entry && Array.isArray(entry.loc) && entry.loc.length > 0)
+            .map((entry) => String(entry.loc[entry.loc.length - 1]));
+        }
+      } catch (_) {
+        // Not JSON: fall through to the generic message.
+      }
+      return [];
+    }
+
+    function searchErrorMessage(status, fields) {
+      if (status === 422) {
+        if (fields.includes("category")) {
+          return "カテゴリは " + maxCategoryLength + " 文字以内で入力してください。";
+        }
+        if (fields.includes("query")) {
+          return "問い合わせ内容を受け付けられませんでした。1〜" + maxQueryLength
+            + " 文字で入力してください。";
+        }
+        return "入力内容を受け付けられませんでした。入力内容を確認してください。";
+      }
+      if (status === 429) {
+        return "検索が集中しています。少し待ってから再度お試しください。";
+      }
+      return "検索に失敗しました (HTTP " + status + ")";
+    }
 
     function isSafeHttpUrl(rawUrl) {
       try {
@@ -391,7 +467,7 @@
           meta.appendChild(tag);
         }
         const metaText = document.createTextNode(
-          "類似度: " + Number(item.score).toFixed(3) + " / 更新: " + item.updated_on
+          "類似度: " + Number(item.score).toFixed(3) + " / 更新: " + formatUpdatedOn(item.updated_on)
         );
         meta.appendChild(metaText);
         header.appendChild(meta);
@@ -436,6 +512,13 @@
         errorBox.hidden = false;
         return;
       }
+      const queryLength = charLength(query);
+      if (queryLength > maxQueryLength) {
+        errorBox.textContent = "問い合わせ内容は " + maxQueryLength + " 文字以内で入力してください（現在 "
+          + queryLength + " 文字）。";
+        errorBox.hidden = false;
+        return;
+      }
 
       errorBox.hidden = true;
       statusText.textContent = "検索中...";
@@ -453,7 +536,8 @@
           }),
         });
         if (!res.ok) {
-          throw new Error("検索に失敗しました (HTTP " + res.status + ")");
+          const fields = res.status === 422 ? await rejectedFields(res) : [];
+          throw new Error(searchErrorMessage(res.status, fields));
         }
         const data = await res.json();
         renderResults(Array.isArray(data.results) ? data.results : []);
@@ -479,6 +563,9 @@
       }
     });
 
+    queryInput.addEventListener("input", updateQueryCount);
+
+    updateQueryCount();
     void refreshHealth();
     void refreshCategories();
   </script>

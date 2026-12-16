@@ -47,6 +47,7 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
   ```powershell
   uv run redmine-rag-sync --mode full --no-reload
   ```
+  - `full` が途中で失敗・中断した場合は、`incremental` ではなく `full` を再実行してください。`incremental` では未取得分が補われません（既存チケットの再埋め込みはスキップされるため、再実行は短時間で済みます）。
 - **日次差分更新＋整合性チェック**（毎日深夜に実行。差分更新の後に、削除済み・非公開化・権限変更されたチケットを DB から除外し、完了後に自動で `POST /admin/reload` を実行）:
   ```text
   --mode incremental --prune
