@@ -768,3 +768,28 @@
   1. メンテナー：Windows 側から `fix/review2-daily-prune-reload-proxy` を push する。その後 Claude Code が PR を作成する。
   2. メンテナー：HX90 のタスクスケジューラへ日次タスク（`--mode incremental --prune`）を登録する。
   3. メンテナー：上記 [PROPOSAL] の指摘1・4・5の採否を判断する。
+
+## 20261216-3z4b6e
+
+- 日時：2026-12-16 20:44 +09:00
+- 担当：メンテナー（人：PR レビュー依頼・マージ指示）、Claude Opus 5.5 / Claude Code（レビュー確認・軽微指摘の反映・マージ）
+- テーマ：PR #3（2回目レビュー指摘2・3）のレビュー対応とマージ
+- 課題：full-review-2
+- 確認した統合先のコミット：03a6e80（`origin/main`）。PR の head は 069a8a6
+- 前提・参照：[PR #3](https://github.com/otaskannoy/redmine-rag/pull/3)、[20261216-eh4fht](devlog-0001.md#20261216-eh4fht)
+- 引継ぎ：レビューで「マージ可」とされ、軽微指摘1件をドキュメントに反映したうえで `main` へマージする。HX90 では最新の `main` を取り込み、日次タスクを `--mode incremental --prune` で登録する。
+
+### [FACT] PR #3 のレビュー結果と対応
+
+- レビュー：PR #3 へのコメント（メンテナーのアカウントから投稿。本文の記載によれば Muse によるレビュー。差分とテスト内容の静的確認で、テストの再実行はしていない）。結論は「マージ可」。
+  - 指摘2：`--mode incremental --prune` が差分更新 → カーソル保存 → `prune` → reload 1回の順に動くこと、README・`deploy/winsw/README.md`・`docs/design.md` の記述が整合しており、週次 `prune` の旧記述が残っていないことを確認済みとされた。
+  - 指摘3：`trust_env=False` が正しい対処であること、回帰テストが本番と同じ `transport=None` の経路で検証していることを確認済みとされた。
+  - 軽微指摘（マージ後でも可）：`prune` が安全ガードで中断し、削除が0件だった場合は reload が実行されず、検索への反映が次の成功時まで遅れる。この点をドキュメントに書いておくとよい。
+- 対応：軽微指摘は `src/redmine_rag/sync.py` の例外処理（削除が1件以上のときだけ best-effort で reload する）の読み取りと一致するため、[deploy/winsw/README.md](../../deploy/winsw/README.md) と [docs/design.md](../design.md) 3.2 に一文を追加した。コードの変更はない。
+- CI：PR に CI のチェックはない（`gh pr checks 3`：no checks reported）。マージ前に GitHub 上でマージ可能（`mergeStateStatus: CLEAN`）であることを確認した。
+
+### [OPEN] HX90 への反映と残る指摘の採否
+
+- 次の作業と担当：
+  1. メンテナー：HX90 で最新の `main` を取り込み、タスクスケジューラに日次タスク（`--mode incremental --prune`）を登録する。
+  2. メンテナー：[20261216-eh4fht](devlog-0001.md#20261216-eh4fht) の [PROPOSAL]（指摘1・4・5の採否案）を判断する。
