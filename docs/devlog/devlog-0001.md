@@ -636,3 +636,29 @@
 - 次の作業と担当：
   1. メンテナー：Windows 側コマンドプロンプト／PowerShell で `scripts\export_hx90.bat` を実実行し、出力結果を確認する。
   2. メンテナー：2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘1〜5の採否を判断する。
+
+## 20261216-psenv3
+
+- 日時：2026-12-16 14:16 +09:00
+- 担当：メンテナー（人）、AI（PowerShell環境変数設定サンプルの作成）
+- テーマ：PowerShell ウィンドウ向け環境変数設定スクリプトサンプル（`scripts/set_env.example.ps1`）の追加
+- 課題：hx90-env-script-sample
+- 確認した統合先のコミット：fba4b7a（ローカル `main`）
+- 前提・参照：[20261216-hxbat5](devlog-0001.md#20261216-hxbat5)、[.env.example](../../.env.example)、[.gitattributes](../../.gitattributes)
+- 引継ぎ：HX90 の PowerShell ウィンドウで一時設定またはユーザー環境変数へ永続登録できるサンプルスクリプト [scripts/set_env.example.ps1](../../scripts/set_env.example.ps1) を追加した（プレースホルダ値のみ・使い方コメント付き・UTF-8 BOM + CRLF）。
+
+### [FACT] set_env.example.ps1 の作成と検証結果
+
+- 作成ファイル：[scripts/set_env.example.ps1](../../scripts/set_env.example.ps1)
+  - 使い方（リポジトリ外へのコピー手順、ドットソース実行、`-Persist` によるユーザー環境変数への永続登録、実行ポリシー設定、確認コマンド）を先頭コメントに明記。
+  - 設定値は [.env.example](../../.env.example) 準拠のプレースホルダのみ（実値・機密情報なし）。
+- 実行済み検証：
+  - `python3` によるエンコード・改行確認：UTF-8 BOM 付き（`bom: True`）・CRLF（LF 単独なし）。
+  - `git diff --check` 異常なし、`.env` 不在（`.env.example` のみ）。
+
+### [OPEN] Windows 側での実機導入および 2回目全体レビュー指摘の採否
+
+- 確認済みの範囲：[scripts/set_env.example.ps1](../../scripts/set_env.example.ps1) の書式・改行・非機密確認完了（PowerShell 実機実行はメンテナー側で実施）。
+- 次の作業と担当：
+  1. メンテナー：HX90 側で `scripts\export_hx90.bat` およびコピー後の `D:\redmine-rag-env.ps1` を実実行し、実機ベンチマーク・7日分スモーク同期へ進む。
+  2. メンテナー：2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘1〜5の採否を判断する。
