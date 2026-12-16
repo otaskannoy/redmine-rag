@@ -44,13 +44,14 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
      ```powershell
      uv run redmine-rag-sync --mode full --lookback-days 7 --no-reload
      ```
-   - Redmine から全件（既定5年分）同期する場合（`full` モードは `updated_on` が変わらない既存チケットの再エンベディングをスキップするため、中断後の再開や再実行時も高速です。`REDMINE_CUSTOM_FIELDS`・`MAX_TEXT_LENGTH`・埋め込みモデル等の設定変更を既存チケットへ反映する場合は `--force-reembed` を付与して全件強制再計算してください）:
+   - Redmine から全件（既定5年分）同期する場合（`full` モードは `updated_on` が変わらない既存チケットの再エンベディングをスキップするため、中断後の再開や再実行時も高速です。**`full` が途中で失敗・中断した場合は、`incremental` ではなく `full` を再実行してください**（`incremental` では未取得分が補われません）。`REDMINE_CUSTOM_FIELDS`・`MAX_TEXT_LENGTH`・埋め込みモデル等の設定変更を既存チケットへ反映する場合は `--force-reembed` を付与して全件強制再計算してください）:
      ```powershell
      uv run redmine-rag-sync --mode full --no-reload
      ```
-   - ダミーデータでローカル動作確認する場合:
+   - ダミーデータでローカル動作確認する場合（投入先は本番とは別の `./data/redmine_rag_seed.db` が既定で、`DB_PATH` は参照しません。ダミーの ID は 10001 から始まるため、本番 DB には投入しないでください）:
      ```powershell
      uv run redmine-rag-seed --count 10
+     $env:DB_PATH = ".\data\redmine_rag_seed.db"  # このウィンドウだけ検索サーバーの参照先をダミー用 DB にする
      ```
 4. 検索サーバーを起動し、ブラウザで `http://127.0.0.1:8000`（LAN内からは `http://<サーバーIP>:8000`）へアクセスする
    ```powershell

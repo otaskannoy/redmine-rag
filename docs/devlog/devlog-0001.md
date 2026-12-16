@@ -793,3 +793,40 @@
 - 次の作業と担当：
   1. メンテナー：HX90 で最新の `main` を取り込み、タスクスケジューラに日次タスク（`--mode incremental --prune`）を登録する。
   2. メンテナー：[20261216-eh4fht](devlog-0001.md#20261216-eh4fht) の [PROPOSAL]（指摘1・4・5の採否案）を判断する。
+
+## 20261216-h7vtsx
+
+- 日時：2026-12-16 20:51 +09:00
+- 担当：メンテナー（人：採否判断）、Claude Opus 5.5 / Claude Code（実装・テスト・記録）
+- テーマ：2回目全体レビュー指摘1・4・5の採否確定と実装
+- 課題：full-review-2
+- 確認した統合先のコミット：ce50ef7（`origin/main`、PR #3 マージ後）。作業ブランチ `fix/review2-remaining-items`
+- 前提・参照：[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)（指摘の元記録）、[20261216-eh4fht](devlog-0001.md#20261216-eh4fht)（採否案）
+- 引継ぎ：指摘1（手順の追記）と指摘5（採用分）を実装した。指摘4は見送り、CI は追加しない。指摘1のコード修正は今後の課題として残す。
+
+### [DECISION] 指摘1・4・5の採否
+
+- 承認者と根拠：メンテナー。本セッションでの「指摘1・4・5は提案どおりで進めて」という指示による。対象は [20261216-eh4fht](devlog-0001.md#20261216-eh4fht) の [PROPOSAL]。
+- 適用範囲と反映先：
+  - 指摘1：**採用（優先度を下げる）**。今回は手順として「`full` が中断したら `full` を再実行する」を [README.md](../../README.md)・[deploy/winsw/README.md](../../deploy/winsw/README.md)・[docs/design.md](../design.md) 3.2 に記載する。コードの修正は後で行う。
+  - 指摘4：**不採用（見送り）**。理由（ID 順の取得のため更新では一覧から外れず、6件以上消える頻度が低い）を [docs/design.md](../design.md) 3.2 に記載する。
+  - 指摘5：`redmine-rag-seed` の既定の投入先の変更、UI の文字数上限表示と分かりやすいエラー表示、更新日時の JST 表示、design.md への仕様反映を**採用**する。CI の追加は**今回は行わない**（提案では「任意」）。
+
+### [FACT] 実装内容と検証結果
+
+- 指摘1：README と WinSW 手順に「`full` が途中で失敗・中断した場合は `incremental` ではなく `full` を再実行する」を追記した。design.md 3.2 に理由（カーソルがないときの `incremental` は `MAX(updated_on)` を起点にするため、ID 順の途中で止まった `full` の未取得分を補えない）を記載した。コードは変更していない。
+- 指摘5（seed）：[src/redmine_rag/seed.py](../../src/redmine_rag/seed.py) の既定の投入先を `./data/redmine_rag_seed.db`（`DEFAULT_SEED_DB_PATH`）とし、`DB_PATH` 環境変数を参照しないようにした。ダミーの ID は 10001 から始まるため、本番 DB へ投入すると実チケットを上書きしうる（`generate_dummy_records` の `issue_id = 10001 + idx` による）。README の手順は、ダミー用 DB を検索サーバーで参照するための `$env:DB_PATH` の設定例を加えた。テスト `test_seed_default_db_path_ignores_db_path_env` を追加した。
+- 指摘5（UI）：[src/redmine_rag/static/index.html](../../src/redmine_rag/static/index.html)
+  - 入力欄の下に「N / 4000 文字」を表示し、超過時は赤字にする。超過したまま検索すると、送信せずに「4000 文字以内で入力してください（現在 N 文字）」と表示する。文字数はサーバーの `len()` と合わせるため、コードポイント数（`Array.from`）で数える。
+  - HTTP 422 は文字数上限の案内、HTTP 429 は「少し待ってから再度」の案内を表示する。
+  - 更新日時を `Intl.DateTimeFormat`（`timeZone: "Asia/Tokyo"`）で「2026/12/16 18:05 (JST)」の形式に変換する。解釈できない値はそのまま表示する。
+  - 上限値は `data-max-length` 属性に持たせ、`tests/test_api.py` で API の `MAX_QUERY_LENGTH` と一致することを検査する。
+- 指摘5（design.md）：同期ロック（`<DBファイル名>.sync.lock`）、ページ重複（5件）、Redmine API のリトライ（最大3回、指数バックオフ、`Retry-After` の上限60秒）、`custom_fields_text` の JSON 形式を追記した。いずれも `src/redmine_rag/sync.py`・`redmine.py`・`embedding.py`・`search.py` の現在の実装を読んで記載した。
+- 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`91 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。`git diff --check`：異常なし。UI のスクリプトは Node.js で構文を確認し、日時の変換結果（`2026-12-16T09:05:00Z` → `2026/12/16 18:05`）とコードポイント数の数え方を確認した。
+- 未検証：ブラウザでの実際の表示と操作。
+
+### [OPEN] PR のレビュー・マージと、指摘1のコード修正
+
+- 次の作業と担当：
+  1. メンテナー：PR をレビューし、ブラウザで文字数表示・エラー表示・JST 表示を確認したうえでマージを判断する。
+  2. 担当未定（メンテナーが割り当てる）：指摘1のコード修正（`full` 開始時にカーソルを削除し、カーソルのない `incremental` は `lookback_cutoff` を起点に `updated_on` が一致するチケットをスキップする案。design.md 3.2 の変更を伴う）。

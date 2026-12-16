@@ -11,7 +11,7 @@ import numpy.typing as npt
 import pytest
 from fastapi.testclient import TestClient
 
-from redmine_rag.api import create_app
+from redmine_rag.api import MAX_QUERY_LENGTH, create_app
 from redmine_rag.config import AppConfig
 from redmine_rag.db import IssueRecord, init_db, open_connection, upsert_issues
 from redmine_rag.embedding import EMBEDDING_DIM
@@ -141,6 +141,9 @@ def test_health_search_and_static_ui(tmp_path: Path) -> None:
         assert "cf-phenomenon" in ui_res.text
         assert "cf-cause" in ui_res.text
         assert "cf-action" in ui_res.text
+        # The UI's character limit must match the API's query max_length.
+        assert f'data-max-length="{MAX_QUERY_LENGTH}"' in ui_res.text
+        assert 'timeZone: "Asia/Tokyo"' in ui_res.text
 
 
 @pytest.mark.parametrize("remote_host", ["192.168.1.50", "testclient"])

@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
-import os
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -211,17 +210,24 @@ def seed_dummy_data(
         return upsert_issues(conn, items)
 
 
+# Deliberately separate from the production default (./data/redmine_rag.db) and
+# independent of DB_PATH: dummy IDs start at 10001 and would overwrite real tickets.
+DEFAULT_SEED_DB_PATH = Path("./data/redmine_rag_seed.db")
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments for the dummy data seeding command."""
-    default_db = os.environ.get("DB_PATH") or "./data/redmine_rag.db"
     parser = argparse.ArgumentParser(
         description="SQLite にフェーズ2検証用のダミーチケットとベクトルを投入します。",
     )
     parser.add_argument(
         "--db-path",
         type=Path,
-        default=Path(default_db),
-        help="投入先の SQLite ファイルパス（既定: DB_PATH 環境変数または ./data/redmine_rag.db）",
+        default=DEFAULT_SEED_DB_PATH,
+        help=(
+            "投入先の SQLite ファイルパス（既定: ./data/redmine_rag_seed.db）。"
+            "本番 DB への混入を防ぐため DB_PATH 環境変数は参照しない"
+        ),
     )
     parser.add_argument("--count", type=int, default=30, help="投入するダミーチケット件数")
     parser.add_argument(
