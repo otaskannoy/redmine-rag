@@ -90,8 +90,10 @@ def _require_non_empty_env(name: str) -> str:
 def load_app_config() -> AppConfig:
     """Load application configuration from os.environ (never reads .env files)."""
     raw_db_path = os.environ.get("DB_PATH")
-    db_path = Path(raw_db_path.strip()) if raw_db_path and raw_db_path.strip() else Path(
-        "./data/redmine_rag.db"
+    db_path = (
+        Path(raw_db_path.strip())
+        if raw_db_path and raw_db_path.strip()
+        else Path("./data/redmine_rag.db")
     )
 
     max_text_length = _parse_positive_int(
@@ -159,9 +161,7 @@ def load_sync_config() -> SyncConfig:
 
     raw_custom_fields = os.environ.get("REDMINE_CUSTOM_FIELDS")
     if raw_custom_fields and raw_custom_fields.strip():
-        parsed_fields = tuple(
-            part.strip() for part in raw_custom_fields.split(",") if part.strip()
-        )
+        parsed_fields = tuple(part.strip() for part in raw_custom_fields.split(",") if part.strip())
         custom_fields = parsed_fields if parsed_fields else DEFAULT_CUSTOM_FIELDS
     else:
         custom_fields = DEFAULT_CUSTOM_FIELDS

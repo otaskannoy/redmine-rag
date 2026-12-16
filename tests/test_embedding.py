@@ -77,9 +77,7 @@ def test_build_document_text_orders_custom_fields_before_long_description() -> N
     )
     body = result.removeprefix(DOCUMENT_PREFIX)
     assert len(body) == 60
-    expected_prefix = (
-        "アプリ停止\n現象: 画面が固まる\n原因: メモリ不足\n対応: 再起動\n詳細ログ"
-    )
+    expected_prefix = "アプリ停止\n現象: 画面が固まる\n原因: メモリ不足\n対応: 再起動\n詳細ログ"
     assert body.startswith(expected_prefix)
 
 

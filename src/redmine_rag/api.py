@@ -210,8 +210,7 @@ def create_app(
                     updated_on=hit.updated_on,
                     category=hit.category,
                     custom_fields=[
-                        CustomFieldItem(name=name, value=value)
-                        for name, value in hit.custom_fields
+                        CustomFieldItem(name=name, value=value) for name, value in hit.custom_fields
                     ],
                     snippet=hit.snippet,
                 )

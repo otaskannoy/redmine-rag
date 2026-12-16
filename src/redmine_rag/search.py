@@ -106,11 +106,7 @@ def make_snippet(
     formatted_cf = custom_fields_text or ""
     if formatted_cf.lstrip().startswith("["):
         formatted_cf = format_custom_fields_text(parse_custom_fields_text(formatted_cf))
-    parts = [
-        " ".join(part.split())
-        for part in (formatted_cf, description or "")
-        if part.strip()
-    ]
+    parts = [" ".join(part.split()) for part in (formatted_cf, description or "") if part.strip()]
     cleaned = " ".join(parts)
     if not cleaned or len(cleaned) <= max_length:
         return cleaned
@@ -231,8 +227,7 @@ class SearchEngine:
             issue = snapshot.issues[orig_idx]
             raw_cfs = parse_custom_fields_text(issue.custom_fields_text)
             parsed_cfs = tuple(
-                (name, make_snippet(val, self._snippet_length))
-                for name, val in raw_cfs
+                (name, make_snippet(val, self._snippet_length)) for name, val in raw_cfs
             )
             hits.append(
                 SearchHit(

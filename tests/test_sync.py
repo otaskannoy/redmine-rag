@@ -135,11 +135,7 @@ def test_full_sync_chunks_and_triggers_reload(tmp_path: Path) -> None:
     assert summary.reloaded_issues == 3
     assert len(encoder.calls) == 2
     assert encoder.calls[0][0] == (
-        "検索文書: VPN接続エラー\n"
-        "現象: 接続失敗\n"
-        "原因: 期限切れ\n"
-        "対応: 証明書再発行\n"
-        "詳細1"
+        "検索文書: VPN接続エラー\n現象: 接続失敗\n原因: 期限切れ\n対応: 証明書再発行\n詳細1"
     )
     assert len(reload_requests) == 1
     assert reload_requests[0].method == "POST"

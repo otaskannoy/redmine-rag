@@ -508,3 +508,31 @@
 - 次の作業と担当：
   1. メンテナー：HX90 実機（PowerShell）で `uv sync`・実機ベンチマーク（`MAX_TEXT_LENGTH` 決定）・7日分スモーク同期（`is_private` 欠落警告の有無・APIキー権限確認）を実施してから初回全件同期を開始する。
   2. メンテナー：定期運用前または後続で、全体レビュー残項目（#3 ページング読み飛ばし対策、#4 `ruff format`、#5 多重起動防止ロック、#7 細かい点）および Issue #1 残項目の採否を判断する。
+
+## 20261216-rfmt4w
+
+- 日時：2026-12-16 12:45 +09:00
+- 担当：メンテナー（人）、AI（`ruff format` 全体適用および検証）
+- テーマ：全体レビュー #4（`ruff format` 適用）および関連チェックの反映
+- 課題：pre-hx90-embedding-fixes
+- 確認した統合先のコミット：cb39384（`main`）
+- 前提・参照：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)、[20261216-cf2j8k](devlog-0001.md#20261216-cf2j8k)
+- 引継ぎ：`uv run --frozen --offline ruff format .` を全29ファイルへ適用し（7ファイル整形）、`ruff format --check .`・`ruff check .`・`pytest`（81 passed）をすべて通過。全体レビュー指摘 #4 を完了した。
+
+### [FACT] ruff format 適用と検証結果
+
+- 整形対象（7ファイル）：
+  - [src/redmine_rag/api.py](../../src/redmine_rag/api.py)、[src/redmine_rag/config.py](../../src/redmine_rag/config.py)、[src/redmine_rag/embedding.py](../../src/redmine_rag/embedding.py)、[src/redmine_rag/search.py](../../src/redmine_rag/search.py)、[src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)
+  - [tests/test_embedding.py](../../tests/test_embedding.py)、[tests/test_sync.py](../../tests/test_sync.py)
+- 実行済み検証：
+  - `uv run --frozen --offline ruff format .`：`7 files reformatted, 22 files left unchanged`
+  - `uv run --frozen --offline ruff format --check .`：`29 files already formatted`
+  - `uv run --frozen --offline ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline pytest -v`：`81 passed`
+
+### [OPEN] HX90実機導入および残レビュー項目の判断
+
+- 確認済みの範囲：開始前コード修正（`cb39384`）および全体フォーマット適用・自動テスト81件通過完了。
+- 次の作業と担当：
+  1. メンテナー：HX90 実機（PowerShell）で `uv sync`・実機ベンチマーク（`MAX_TEXT_LENGTH` 決定）・7日分スモーク同期（`is_private` 欠落警告の有無・APIキー権限確認）を実施してから初回全件同期を開始する。
+  2. メンテナー：定期運用前または後続で、全体レビュー残項目（#3 ページング読み飛ばし対策、#5 多重起動防止ロック、#7 細かい点）および Issue #1 残項目の採否を判断する。

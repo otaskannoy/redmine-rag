@@ -72,11 +72,7 @@ def build_document_text(
     """Format and truncate a Redmine ticket (subject, custom fields, description)."""
     _validate_max_text_length(max_text_length)
     cf_text = format_custom_fields_text(custom_fields)
-    parts = [
-        part
-        for part in (subject.strip(), cf_text, (description or "").strip())
-        if part
-    ]
+    parts = [part for part in (subject.strip(), cf_text, (description or "").strip()) if part]
     combined = "\n".join(parts)
     return f"{DOCUMENT_PREFIX}{combined[:max_text_length]}"
 

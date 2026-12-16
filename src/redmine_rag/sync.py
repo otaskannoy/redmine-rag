@@ -77,9 +77,7 @@ def trigger_reload(
         raise ReloadError(f"Failed to connect to reload endpoint {reload_url}: {exc}") from exc
 
     if response.status_code != 200:
-        raise ReloadError(
-            f"Reload endpoint {reload_url} returned HTTP {response.status_code}"
-        )
+        raise ReloadError(f"Reload endpoint {reload_url} returned HTTP {response.status_code}")
 
     try:
         payload = response.json()
@@ -130,15 +128,11 @@ def sync_issues(
     if commit_chunk_size <= 0:
         raise ValueError(f"commit_chunk_size must be positive, got {commit_chunk_size}")
     if not (0.0 <= max_prune_ratio <= 1.0):
-        raise ValueError(
-            f"max_prune_ratio must be between 0.0 and 1.0, got {max_prune_ratio}"
-        )
+        raise ValueError(f"max_prune_ratio must be between 0.0 and 1.0, got {max_prune_ratio}")
 
     init_db(db_path)
     sync_started_at = now_fn().astimezone(UTC)
-    lookback_cutoff = (
-        sync_started_at - timedelta(days=lookback_days) if lookback_days > 0 else None
-    )
+    lookback_cutoff = sync_started_at - timedelta(days=lookback_days) if lookback_days > 0 else None
 
     fetched = 0
     upserted = 0
@@ -157,8 +151,7 @@ def sync_issues(
         if active_encoder is None:
             active_encoder = RuriEncoder()
         selected_list = [
-            select_custom_fields(issue.custom_fields, custom_field_names)
-            for issue in chunk
+            select_custom_fields(issue.custom_fields, custom_field_names) for issue in chunk
         ]
         texts = [
             build_document_text(
