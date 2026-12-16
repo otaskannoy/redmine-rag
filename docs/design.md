@@ -25,7 +25,7 @@
 メモリキャッシュとアトミックリロード:
 
 - API起動時にSQLiteから全ベクトルとチケットIDをNumPy配列としてメモリへロードし、検索時は総当たりコサイン類似度計算を行う。
-- バッチ更新完了後、ローカル限定エンドポイント（POST /admin/reload）またはDB更新時刻の検知により、新配列を構築してから参照を一括スワップする。
+- バッチ更新完了後、同期バッチがローカル限定エンドポイント（POST /admin/reload）を呼び出し、新配列を構築してから参照を一括スワップする。DB ファイルの更新時刻は監視しないため、同期バッチ以外で DB を更新・差し替えた場合は `POST /admin/reload` を呼ぶか、検索サーバーを再起動する。
 - ベクトルは埋め込み生成時にL2正規化しておく（`encode(..., normalize_embeddings=True)`）。検索時のコサイン類似度計算が単純な行列積（`vectors @ query_vec`）で完結し、高速化とゼロ除算防止になる。
 
 ### 3.2 Redmine 同期・差分更新バッチ
@@ -48,7 +48,7 @@
 - 検索エンドポイント: POST /search
   - 将来のGoogle Chat連携を見据え、レスポンスにはタイトル・URLだけでなく issue_id、score、updated_on、category、custom_fields、本文先頭スニペット を含める。
   - `category` 指定時は部分一致で対象を絞り込んでからコサイン類似度検索する。同率スコアは `issue_id` 昇順で決定的に順位付けする。
-  - 推論負荷保護のため、`query` 最大長（4000文字）、送信元IPごとのインメモリレート制限（既定60秒間に60回、超過時HTTP 429）、および `SearchEngine` 内のエンコード同時実行数制限（セマフォ、既定1並列）を備える。
+  - 推論負荷保護のため、`query` 最大長（4000文字。`MAX_TEXT_LENGTH` とは独立した固定値で、UI の文字数表示も同じ値を使う）、送信元IPごとのインメモリレート制限（既定60秒間に60回、超過時HTTP 429）、および `SearchEngine` 内のエンコード同時実行数制限（セマフォ、既定1並列）を備える。
 - カテゴリ一覧エンドポイント: GET /categories
   - DBに保存されているユニークなカテゴリ一覧を返し、UIの入力補完（datalist）に利用する。
 
@@ -57,7 +57,7 @@
 - 公開形態: パブリックリポジトリ（MITライセンス）。
 - 機密情報・環境変数管理: Redmine APIキー、Redmine URL、対象プロジェクトIDなどの社内固有情報はプロセス環境変数（PowerShell、タスクスケジューラ実行ユーザーの環境変数、または WinSW の `<env>`）から供給する。`.env` ファイルの作成・読み込みは禁止し、リポジトリには定義例としての `.env.example` のみを置く（LLMにも機密値は渡さない）。
 - キャッシュ・通信の注意点:
-  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通パス（例: `%BASE%\cache\huggingface`）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。
+  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通の絶対パス（例: `%BASE%\cache\huggingface`。WinSW の `%BASE%` は WinSW の実行ファイルと設定 XML を置いたディレクトリの絶対パスに展開される）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。
   - `REDMINE_URL` が平文 `http://` の場合は APIキー平文送信リスクを知らせる警告ログを出力する（可能なら `https://` を使用する）。
 - 留保事項: gitleaks や pre-commit フックによる機械的ブロックは初期段階では見送り、必要に応じて後から導入する。
 
@@ -92,11 +92,12 @@
 - `REDMINE_PROJECT_ID`: 取得対象プロジェクトの識別子またはID（任意。未指定時はAPIキーで見える全プロジェクト）
 - `REDMINE_CUSTOM_FIELDS`: 埋め込みに含めるカスタムフィールド名のカンマ区切り（既定 `現象,原因,対応`）
 - `DB_PATH`: SQLiteファイルのパス
-- `MAX_TEXT_LENGTH`: 埋め込み対象テキストの最大文字数（既定 4000）
+- `MAX_TEXT_LENGTH`: 埋め込み対象テキスト（件名＋カスタムフィールド＋説明を連結したもの。問い合わせ文も同様）を埋め込み前に切り詰める文字数（既定 4000）。`POST /search` の `query` の上限（4000文字）は固定値で、この設定では変わらない。4000 より小さくすると、上限内の問い合わせでも埋め込み前に切り詰められる
 - `HOST` / `PORT`: APIサーバーの待ち受け（既定 0.0.0.0 / 8000）
 - `MAX_CONCURRENT_ENCODES`: `POST /search` クエリ推論の同時実行数上限（既定 1）
 - `SEARCH_RATE_LIMIT_REQUESTS` / `SEARCH_RATE_LIMIT_WINDOW_SECONDS`: 送信元IPごとの検索レート制限回数とウィンドウ秒数（既定 60回 / 60秒、`0` で制限無効）
 - `ENABLE_DOCS`: Swagger `/docs`・`/redoc`・`/openapi.json` の有効化（既定 `false`）
+- `HF_HOME`: Hugging Face のモデルキャッシュの場所（アプリではなく `sentence-transformers` / `huggingface_hub` が参照する。WinSW とタスクスケジューラでキャッシュを共有するため、両方に同じ**絶対パス**を指定することを推奨。相対パスは作業ディレクトリによって指す場所が変わる）
 
 .env ファイルは作成・読み込み禁止。設定項目は .env.example のみに定義すること。
 
@@ -129,7 +130,7 @@ CREATE TABLE IF NOT EXISTS sync_state (
 
 POST /search
 
-リクエスト（`query` は 1〜4000文字、`category` は最大200文字）:
+リクエスト（`query` は 1〜4000文字で前後の空白を除いて空でないこと、`top_k` は 1〜50（既定 5）、`category` は最大200文字。違反時は HTTP 422。送信元IPごとのレート制限を超えると HTTP 429）:
 
 ```json
 {"query": "問い合わせ文", "top_k": 5, "category": "絞り込みカテゴリ（部分一致・任意）"}
@@ -147,11 +148,20 @@ POST /search
       "score": 0.823,
       "updated_on": "2026-12-01T00:00:00Z",
       "category": "カテゴリ名",
-      "snippet": "本文先頭のスニペット"
+      "custom_fields": [
+        {"name": "現象", "value": "現象の内容（200文字まで）"},
+        {"name": "原因", "value": "原因の内容"},
+        {"name": "対応", "value": "対応の内容"}
+      ],
+      "snippet": "カスタムフィールドと説明を連結した先頭200文字"
     }
   ]
 }
 ```
+
+- `score` はコサイン類似度（小数第4位で丸め）。`updated_on` は Redmine の値（UTC）をそのまま返し、UI で JST に変換して表示する。
+- `custom_fields` は埋め込み対象のカスタムフィールドのうち値があるものを、`REDMINE_CUSTOM_FIELDS` の順に返す（各値は200文字で切り詰め）。該当がなければ空配列。
+- `snippet` は「`名前: 値` 形式のカスタムフィールド」と説明を連結し、空白を詰めて先頭200文字に切り詰めたもの。UI は `custom_fields` が空のときだけ `snippet` を表示する。
 
 GET /categories
 
