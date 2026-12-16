@@ -176,11 +176,12 @@ def count_issues(conn: sqlite3.Connection) -> int:
 
 
 def get_latest_updated_on(conn: sqlite3.Connection) -> str | None:
-    """Return the maximum updated_on timestamp stored in issues, or None if empty."""
-    row = conn.execute("SELECT MAX(updated_on) FROM issues").fetchone()
+    """Return the maximum non-empty updated_on timestamp stored in issues, or None if absent."""
+    row = conn.execute("SELECT MAX(updated_on) FROM issues WHERE updated_on != ''").fetchone()
     if row is None or row[0] is None:
         return None
-    return str(row[0])
+    cleaned = str(row[0]).strip()
+    return cleaned if cleaned else None
 
 
 def list_issue_ids(conn: sqlite3.Connection) -> set[int]:

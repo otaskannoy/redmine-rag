@@ -27,7 +27,13 @@ from redmine_rag.db import (
 )
 from redmine_rag.embedding import EMBEDDING_DIM
 from redmine_rag.redmine import RedmineAPIError, RedmineClient
-from redmine_rag.sync import SYNC_STATE_LAST_SUCCESS_KEY, ReloadError, sync_issues
+from redmine_rag.sync import (
+    SYNC_STATE_LAST_SUCCESS_KEY,
+    ReloadError,
+    SyncLockError,
+    _acquire_sync_lock,
+    sync_issues,
+)
 
 
 class _FakeSyncEncoder:
@@ -884,3 +890,172 @@ def test_full_sync_skips_unchanged_and_supports_force_reembed(
     assert fourth.skipped_unchanged == 0
     assert len(encoder.calls) == 1
     assert len(encoder.calls[0]) == 2
+
+
+def test_sync_lock_blocks_concurrent_sync_and_releases_after(tmp_path: Path) -> None:
+    db_path = tmp_path / "locked.db"
+
+    def empty_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"issues": [], "total_count": 0})
+
+    with (
+        _acquire_sync_lock(db_path),
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            transport=httpx.MockTransport(empty_handler),
+        ) as client,
+        pytest.raises(SyncLockError, match="already running"),
+    ):
+        sync_issues(client, db_path, mode="incremental")
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(empty_handler),
+    ) as client:
+        summary = sync_issues(client, db_path, mode="incremental")
+    assert summary.total_in_db == 0
+
+
+def test_incremental_sync_legacy_fallback_handles_empty_or_invalid_updated_on(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    db_path = tmp_path / "bad_ts.db"
+    init_db(db_path)
+    vec = np.zeros(EMBEDDING_DIM, dtype=np.float32)
+    vec[0] = 1.0
+    with contextlib.closing(open_connection(db_path)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=1,
+                        subject="日時欠落",
+                        description="test",
+                        url="https://redmine.example.com/issues/1",
+                        updated_on="",
+                    ),
+                    vec,
+                )
+            ],
+        )
+
+    seen_filters: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_filters.append(request.url.params["updated_on"])
+        return httpx.Response(200, json={"issues": [], "total_count": 0})
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        sync_issues(
+            client,
+            db_path,
+            mode="incremental",
+            lookback_days=10,
+            now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
+        )
+    assert seen_filters == [">=2026-12-05T00:00:00Z"]
+
+    # Invalid non-empty timestamp should log warning and fall back to lookback_cutoff
+    db_path2 = tmp_path / "invalid_ts.db"
+    init_db(db_path2)
+    with contextlib.closing(open_connection(db_path2)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=2,
+                        subject="不正日時",
+                        description="test",
+                        url="https://redmine.example.com/issues/2",
+                        updated_on="not-a-timestamp",
+                    ),
+                    vec,
+                )
+            ],
+        )
+
+    seen_filters.clear()
+    with (
+        caplog.at_level(logging.WARNING, logger="redmine_rag.sync"),
+        RedmineClient(
+            "https://redmine.example.com",
+            "key",
+            transport=httpx.MockTransport(handler),
+        ) as client,
+    ):
+        sync_issues(
+            client,
+            db_path2,
+            mode="incremental",
+            lookback_days=10,
+            now_fn=lambda: datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC),
+        )
+    assert seen_filters == [">=2026-12-05T00:00:00Z"]
+    assert any("Ignoring invalid stored updated_on" in rec.message for rec in caplog.records)
+
+
+def test_full_sync_reports_progress_even_when_all_issues_are_skipped(tmp_path: Path) -> None:
+    db_path = tmp_path / "skip_progress.db"
+    encoder = _FakeSyncEncoder()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "issues": [
+                    {
+                        "id": 1,
+                        "subject": "A",
+                        "description": "1",
+                        "updated_on": "2026-12-01T00:00:00Z",
+                    },
+                    {
+                        "id": 2,
+                        "subject": "B",
+                        "description": "2",
+                        "updated_on": "2026-12-02T00:00:00Z",
+                    },
+                    {
+                        "id": 3,
+                        "subject": "C",
+                        "description": "3",
+                        "updated_on": "2026-12-03T00:00:00Z",
+                    },
+                ],
+                "total_count": 3,
+            },
+        )
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        sync_issues(client, db_path, encoder=encoder, mode="full", commit_chunk_size=2)
+
+    progress_calls: list[tuple[int, int]] = []
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        summary = sync_issues(
+            client,
+            db_path,
+            mode="full",
+            commit_chunk_size=2,
+            on_progress=lambda f, u: progress_calls.append((f, u)),
+        )
+
+    assert summary.skipped_unchanged == 3
+    assert summary.upserted == 0
+    assert progress_calls == [(2, 0), (3, 0)]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from typing import Any
 import httpx
 
 logger = logging.getLogger(__name__)
+MAX_RETRY_AFTER_SECONDS = 60.0
+DEFAULT_PAGE_OVERLAP = 5
 
 
 class RedmineAPIError(RuntimeError):
@@ -86,14 +89,21 @@ def format_redmine_since(dt: datetime) -> str:
     return f">={aware.strftime('%Y-%m-%dT%H:%M:%SZ')}"
 
 
-def _parse_retry_after(header_value: str | None, fallback: float) -> float:
+def _parse_retry_after(
+    header_value: str | None,
+    fallback: float,
+    *,
+    max_delay: float = MAX_RETRY_AFTER_SECONDS,
+) -> float:
     if header_value is None or not header_value.strip():
         return fallback
     try:
         delay = float(header_value.strip())
     except ValueError:
         return fallback
-    return max(0.0, delay)
+    if not math.isfinite(delay):
+        return fallback
+    return min(max(0.0, delay), max_delay)
 
 
 class RedmineClient:
@@ -191,12 +201,17 @@ class RedmineClient:
         updated_since: datetime | None = None,
         page_size: int = 100,
         project_id: str | int | None = None,
+        page_overlap: int = DEFAULT_PAGE_OVERLAP,
     ) -> Iterator[RedmineIssue]:
-        """Iterate over Redmine issues sorted by id:asc to prevent pagination drift."""
+        """Iterate over Redmine issues sorted by id:asc with overlap to avoid skipping."""
         if page_size <= 0 or page_size > 100:
             raise ValueError(f"page_size must be between 1 and 100, got {page_size}")
+        if page_overlap < 0:
+            raise ValueError(f"page_overlap must be non-negative, got {page_overlap}")
 
         cleaned_project = str(project_id).strip() if project_id is not None else ""
+        effective_overlap = min(page_overlap, page_size - 1)
+        seen_ids: set[int] = set()
 
         offset = 0
         page_index = 0
@@ -230,7 +245,11 @@ class RedmineClient:
                     if not isinstance(raw_item, dict) or "id" not in raw_item:
                         raise RedmineAPIError("Malformed issue entry in Redmine response")
                     issue_id = int(raw_item["id"])
+                    if issue_id in seen_ids:
+                        continue
+                    seen_ids.add(issue_id)
                     raw_desc = raw_item.get("description")
+                    raw_updated_on = raw_item.get("updated_on")
                     project_obj = raw_item.get("project")
                     parsed_project_id = (
                         int(project_obj["id"])
@@ -243,7 +262,9 @@ class RedmineClient:
                         id=issue_id,
                         subject=str(raw_item.get("subject", "")),
                         description=str(raw_desc) if raw_desc is not None else None,
-                        updated_on=str(raw_item.get("updated_on", "")),
+                        updated_on=(
+                            str(raw_updated_on).strip() if raw_updated_on is not None else ""
+                        ),
                         url=f"{self.base_url}/issues/{issue_id}",
                         project_id=parsed_project_id,
                         category=_parse_category(raw_item.get("category")),
@@ -251,12 +272,14 @@ class RedmineClient:
                         is_private=bool(raw_item.get("is_private", False)),
                     )
 
-                offset += len(raw_issues)
+                raw_count = len(raw_issues)
+                end_offset = offset + raw_count
                 total_count = payload.get("total_count")
-                if isinstance(total_count, int) and offset >= total_count:
+                if isinstance(total_count, int) and end_offset >= total_count:
                     break
-                if total_count is None and len(raw_issues) < page_size:
+                if raw_count < page_size:
                     break
+                offset += max(1, raw_count - effective_overlap)
                 page_index += 1
         finally:
             if missing_is_private > 0:

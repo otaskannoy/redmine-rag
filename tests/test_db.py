@@ -230,3 +230,43 @@ def test_sync_state_and_list_issue_updated_on(tmp_path: Path) -> None:
             101: "2026-12-01T10:00:00Z",
             102: "2026-12-02T12:00:00Z",
         }
+
+
+def test_get_latest_updated_on_ignores_empty_strings(tmp_path: Path) -> None:
+    db_path = tmp_path / "empty_ts.db"
+    init_db(db_path)
+
+    with contextlib.closing(open_connection(db_path)) as conn:
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=1,
+                        subject="空日時",
+                        description=None,
+                        url="https://redmine.example.com/issues/1",
+                        updated_on="",
+                    ),
+                    _unit_vec(1),
+                )
+            ],
+        )
+        assert get_latest_updated_on(conn) is None
+
+        upsert_issues(
+            conn,
+            [
+                (
+                    IssueRecord(
+                        id=2,
+                        subject="正常日時",
+                        description=None,
+                        url="https://redmine.example.com/issues/2",
+                        updated_on="2026-12-05T09:00:00Z",
+                    ),
+                    _unit_vec(2),
+                )
+            ],
+        )
+        assert get_latest_updated_on(conn) == "2026-12-05T09:00:00Z"

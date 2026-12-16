@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
 import sqlite3
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -47,6 +48,62 @@ logger = logging.getLogger(__name__)
 
 class ReloadError(RuntimeError):
     """Raised when triggering POST /admin/reload fails."""
+
+
+class SyncLockError(RuntimeError):
+    """Raised when another synchronization process holds the sync lock."""
+
+
+@contextlib.contextmanager
+def _acquire_sync_lock(db_path: Path) -> Iterator[None]:
+    """Acquire an advisory non-blocking OS file lock to prevent concurrent sync runs."""
+    if str(db_path) == ":memory:":
+        yield
+        return
+
+    lock_path = db_path.with_name(f"{db_path.name}.sync.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_file:
+        fd = lock_file.fileno()
+        if os.fstat(fd).st_size == 0:
+            lock_file.write(b"0")
+            lock_file.flush()
+
+        locked = False
+        if sys.platform == "win32":
+            import msvcrt
+
+            lock_file.seek(0)
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                locked = True
+            except OSError as exc:
+                raise SyncLockError(
+                    f"Another sync process is already running (lock: {lock_path})"
+                ) from exc
+            try:
+                yield
+            finally:
+                if locked:
+                    lock_file.seek(0)
+                    with contextlib.suppress(OSError):
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+            except OSError as exc:
+                raise SyncLockError(
+                    f"Another sync process is already running (lock: {lock_path})"
+                ) from exc
+            try:
+                yield
+            finally:
+                if locked:
+                    with contextlib.suppress(OSError):
+                        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)
@@ -130,168 +187,189 @@ def sync_issues(
     if not (0.0 <= max_prune_ratio <= 1.0):
         raise ValueError(f"max_prune_ratio must be between 0.0 and 1.0, got {max_prune_ratio}")
 
-    init_db(db_path)
-    sync_started_at = now_fn().astimezone(UTC)
-    lookback_cutoff = sync_started_at - timedelta(days=lookback_days) if lookback_days > 0 else None
+    with _acquire_sync_lock(db_path):
+        init_db(db_path)
+        sync_started_at = now_fn().astimezone(UTC)
+        lookback_cutoff = (
+            sync_started_at - timedelta(days=lookback_days) if lookback_days > 0 else None
+        )
 
-    fetched = 0
-    upserted = 0
-    deleted = 0
-    skipped_private = 0
-    skipped_unchanged = 0
-    active_encoder = encoder
+        fetched = 0
+        upserted = 0
+        deleted = 0
+        skipped_private = 0
+        skipped_unchanged = 0
+        last_reported_fetched = 0
+        active_encoder = encoder
 
-    def _flush_chunk(
-        conn_obj: sqlite3.Connection,
-        chunk: list[RedmineIssue],
-    ) -> int:
-        nonlocal active_encoder
-        if not chunk:
-            return 0
-        if active_encoder is None:
-            active_encoder = RuriEncoder()
-        selected_list = [
-            select_custom_fields(issue.custom_fields, custom_field_names) for issue in chunk
-        ]
-        texts = [
-            build_document_text(
-                issue.subject,
-                issue.description,
-                max_text_length,
-                custom_fields=selected_cfs,
-            )
-            for issue, selected_cfs in zip(chunk, selected_list, strict=True)
-        ]
-        vectors = active_encoder.encode_documents(texts, batch_size=embed_batch_size)
-        items = [
-            (
-                IssueRecord(
-                    id=issue.id,
-                    subject=issue.subject,
-                    description=issue.description,
-                    url=issue.url,
-                    updated_on=issue.updated_on,
-                    category=issue.category,
-                    custom_fields_text=serialize_custom_fields(selected_cfs),
-                ),
-                vectors[idx],
-            )
-            for idx, (issue, selected_cfs) in enumerate(zip(chunk, selected_list, strict=True))
-        ]
-        return upsert_issues(conn_obj, items)
+        def _flush_chunk(
+            conn_obj: sqlite3.Connection,
+            chunk: list[RedmineIssue],
+        ) -> int:
+            nonlocal active_encoder
+            if not chunk:
+                return 0
+            if active_encoder is None:
+                active_encoder = RuriEncoder()
+            selected_list = [
+                select_custom_fields(issue.custom_fields, custom_field_names) for issue in chunk
+            ]
+            texts = [
+                build_document_text(
+                    issue.subject,
+                    issue.description,
+                    max_text_length,
+                    custom_fields=selected_cfs,
+                )
+                for issue, selected_cfs in zip(chunk, selected_list, strict=True)
+            ]
+            vectors = active_encoder.encode_documents(texts, batch_size=embed_batch_size)
+            items = [
+                (
+                    IssueRecord(
+                        id=issue.id,
+                        subject=issue.subject,
+                        description=issue.description,
+                        url=issue.url,
+                        updated_on=issue.updated_on,
+                        category=issue.category,
+                        custom_fields_text=serialize_custom_fields(selected_cfs),
+                    ),
+                    vectors[idx],
+                )
+                for idx, (issue, selected_cfs) in enumerate(zip(chunk, selected_list, strict=True))
+            ]
+            return upsert_issues(conn_obj, items)
 
-    try:
-        with contextlib.closing(open_connection(db_path)) as conn:
-            if mode in ("incremental", "full"):
-                existing_updated_on: dict[int, str] | None = None
-                if mode == "incremental":
-                    saved_cursor = get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY)
-                    if saved_cursor is not None:
-                        updated_since: datetime | None = parse_iso_datetime(
-                            saved_cursor
-                        ) - timedelta(minutes=margin_minutes)
-                    else:
-                        latest = get_latest_updated_on(conn)
-                        if latest is not None:
-                            effective_dt = min(parse_iso_datetime(latest), sync_started_at)
-                            updated_since = effective_dt - timedelta(minutes=margin_minutes)
+        try:
+            with contextlib.closing(open_connection(db_path)) as conn:
+                if mode in ("incremental", "full"):
+                    existing_updated_on: dict[int, str] | None = None
+                    if mode == "incremental":
+                        saved_cursor = get_sync_state(conn, SYNC_STATE_LAST_SUCCESS_KEY)
+                        if saved_cursor is not None:
+                            updated_since: datetime | None = parse_iso_datetime(
+                                saved_cursor
+                            ) - timedelta(minutes=margin_minutes)
                         else:
-                            updated_since = lookback_cutoff
-                else:
-                    updated_since = lookback_cutoff
-                    if not force_reembed:
-                        existing_updated_on = list_issue_updated_on(conn)
+                            latest = get_latest_updated_on(conn)
+                            if latest is not None:
+                                try:
+                                    latest_dt = parse_iso_datetime(latest)
+                                except ValueError:
+                                    logger.warning(
+                                        "Ignoring invalid stored updated_on %r; "
+                                        "falling back to lookback_cutoff.",
+                                        latest,
+                                    )
+                                    updated_since = lookback_cutoff
+                                else:
+                                    effective_dt = min(latest_dt, sync_started_at)
+                                    updated_since = effective_dt - timedelta(minutes=margin_minutes)
+                            else:
+                                updated_since = lookback_cutoff
+                    else:
+                        updated_since = lookback_cutoff
+                        if not force_reembed:
+                            existing_updated_on = list_issue_updated_on(conn)
 
-                chunk: list[RedmineIssue] = []
-                for issue in client.iter_issues(
-                    updated_since=updated_since,
-                    page_size=page_size,
-                    project_id=project_id,
-                ):
-                    fetched += 1
-                    if issue.is_private:
-                        skipped_private += 1
-                        deleted += delete_issues(conn, (issue.id,))
-                        continue
-                    if (
-                        existing_updated_on is not None
-                        and existing_updated_on.get(issue.id) == issue.updated_on
+                    chunk: list[RedmineIssue] = []
+                    for issue in client.iter_issues(
+                        updated_since=updated_since,
+                        page_size=page_size,
+                        project_id=project_id,
                     ):
-                        skipped_unchanged += 1
-                        continue
-                    chunk.append(issue)
-                    if len(chunk) >= commit_chunk_size:
+                        fetched += 1
+                        if issue.is_private:
+                            skipped_private += 1
+                            deleted += delete_issues(conn, (issue.id,))
+                            continue
+                        if (
+                            existing_updated_on is not None
+                            and existing_updated_on.get(issue.id) == issue.updated_on
+                        ):
+                            skipped_unchanged += 1
+                            if on_progress is not None and fetched % commit_chunk_size == 0:
+                                on_progress(fetched, upserted)
+                                last_reported_fetched = fetched
+                            continue
+                        chunk.append(issue)
+                        if len(chunk) >= commit_chunk_size:
+                            upserted += _flush_chunk(conn, chunk)
+                            chunk.clear()
+                            if on_progress is not None:
+                                on_progress(fetched, upserted)
+                                last_reported_fetched = fetched
+                    if chunk:
                         upserted += _flush_chunk(conn, chunk)
-                        chunk.clear()
                         if on_progress is not None:
                             on_progress(fetched, upserted)
-                if chunk:
-                    upserted += _flush_chunk(conn, chunk)
-                    if on_progress is not None:
+                            last_reported_fetched = fetched
+                    elif on_progress is not None and fetched > last_reported_fetched:
                         on_progress(fetched, upserted)
 
-                set_sync_state(
-                    conn,
-                    SYNC_STATE_LAST_SUCCESS_KEY,
-                    sync_started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                )
-
-            if mode == "prune" or prune:
-                remote_ids = client.fetch_all_issue_ids(
-                    updated_since=lookback_cutoff,
-                    page_size=page_size,
-                    project_id=project_id,
-                    exclude_private=True,
-                )
-                local_ids = list_issue_ids(conn)
-                if not remote_ids and local_ids and not allow_empty_prune:
-                    raise RedmineAPIError(
-                        "Refusing to prune all local issues because Redmine returned 0 issues "
-                        "(pass --allow-empty-prune to override)"
+                    set_sync_state(
+                        conn,
+                        SYNC_STATE_LAST_SUCCESS_KEY,
+                        sync_started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
                     )
-                stale_ids = local_ids - remote_ids
-                if (
-                    local_ids
-                    and stale_ids
-                    and not force_prune
-                    and not (allow_empty_prune and not remote_ids)
-                ):
-                    delete_ratio = len(stale_ids) / len(local_ids)
-                    if delete_ratio > max_prune_ratio:
+
+                if mode == "prune" or prune:
+                    remote_ids = client.fetch_all_issue_ids(
+                        updated_since=lookback_cutoff,
+                        page_size=page_size,
+                        project_id=project_id,
+                        exclude_private=True,
+                    )
+                    local_ids = list_issue_ids(conn)
+                    if not remote_ids and local_ids and not allow_empty_prune:
                         raise RedmineAPIError(
-                            f"Refusing to prune {len(stale_ids)}/{len(local_ids)} local issues "
-                            f"({delete_ratio:.1%} > max_prune_ratio={max_prune_ratio:.1%}); "
-                            "pass --force-prune to override"
+                            "Refusing to prune all local issues because Redmine returned 0 issues "
+                            "(pass --allow-empty-prune to override)"
                         )
-                deleted += delete_issues(conn, stale_ids)
+                    stale_ids = local_ids - remote_ids
+                    if (
+                        local_ids
+                        and stale_ids
+                        and not force_prune
+                        and not (allow_empty_prune and not remote_ids)
+                    ):
+                        delete_ratio = len(stale_ids) / len(local_ids)
+                        if delete_ratio > max_prune_ratio:
+                            raise RedmineAPIError(
+                                f"Refusing to prune {len(stale_ids)}/{len(local_ids)} local issues "
+                                f"({delete_ratio:.1%} > max_prune_ratio={max_prune_ratio:.1%}); "
+                                "pass --force-prune to override"
+                            )
+                    deleted += delete_issues(conn, stale_ids)
 
-            total_in_db = count_issues(conn)
-    except Exception:
-        if deleted > 0 and reload_url is not None:
-            try:
-                trigger_reload(reload_url, transport=reload_transport)
-            except Exception as reload_exc:
-                logger.warning(
-                    "Best-effort reload after partial failure with %d deletion(s) failed: %s",
-                    deleted,
-                    reload_exc,
-                )
-        raise
+                total_in_db = count_issues(conn)
+        except Exception:
+            if deleted > 0 and reload_url is not None:
+                try:
+                    trigger_reload(reload_url, transport=reload_transport)
+                except Exception as reload_exc:
+                    logger.warning(
+                        "Best-effort reload after partial failure with %d deletion(s) failed: %s",
+                        deleted,
+                        reload_exc,
+                    )
+            raise
 
-    reloaded_issues: int | None = None
-    if reload_url is not None:
-        reloaded_issues = trigger_reload(reload_url, transport=reload_transport)
+        reloaded_issues: int | None = None
+        if reload_url is not None:
+            reloaded_issues = trigger_reload(reload_url, transport=reload_transport)
 
-    return SyncSummary(
-        mode=mode,
-        fetched=fetched,
-        upserted=upserted,
-        deleted=deleted,
-        total_in_db=total_in_db,
-        reloaded_issues=reloaded_issues,
-        skipped_private=skipped_private,
-        skipped_unchanged=skipped_unchanged,
-    )
+        return SyncSummary(
+            mode=mode,
+            fetched=fetched,
+            upserted=upserted,
+            deleted=deleted,
+            total_in_db=total_in_db,
+            reloaded_issues=reloaded_issues,
+            skipped_private=skipped_private,
+            skipped_unchanged=skipped_unchanged,
+        )
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

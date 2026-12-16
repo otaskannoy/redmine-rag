@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from redmine_rag.redmine import (
+    MAX_RETRY_AFTER_SECONDS,
     RedmineAPIError,
     RedmineClient,
     format_redmine_since,
@@ -289,3 +290,64 @@ def test_iter_issues_logs_warning_once_when_is_private_is_omitted(
 
     assert len(issues) == 1
     assert not [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+
+
+def test_retry_after_is_clamped_and_handles_non_finite() -> None:
+    attempts = 0
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "9999"})
+        if attempts == 2:
+            return httpx.Response(429, headers={"Retry-After": "inf"})
+        return httpx.Response(200, json={"issues": [], "total_count": 0})
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        max_retries=3,
+        retry_backoff=1.0,
+        transport=httpx.MockTransport(handler),
+        sleep_fn=sleeps.append,
+    ) as client:
+        assert list(client.iter_issues()) == []
+
+    assert sleeps == [MAX_RETRY_AFTER_SECONDS, 2.0]
+
+
+def test_iter_issues_overlap_prevents_skip_on_concurrent_deletion_and_handles_none_updated_on() -> (
+    None
+):
+    dataset = [
+        {"id": 1, "subject": "T1", "updated_on": "2026-12-01T00:00:00Z", "is_private": False},
+        {"id": 2, "subject": "T2", "updated_on": "2026-12-02T00:00:00Z", "is_private": False},
+        {"id": 3, "subject": "T3", "updated_on": "2026-12-03T00:00:00Z", "is_private": False},
+        {"id": 4, "subject": "T4", "updated_on": None, "is_private": False},
+        {"id": 5, "subject": "T5", "updated_on": "2026-12-05T00:00:00Z", "is_private": False},
+    ]
+    requests_seen: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        offset = int(request.url.params["offset"])
+        limit = int(request.url.params["limit"])
+        requests_seen.append(offset)
+        page_items = dataset[offset : offset + limit]
+        total = len(dataset)
+        if len(requests_seen) == 1:
+            # Simulate issue #1 being deleted/made private before page 2 request
+            dataset.pop(0)
+        return httpx.Response(200, json={"issues": page_items, "total_count": total})
+
+    with RedmineClient(
+        "https://redmine.example.com",
+        "key",
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        issues = list(client.iter_issues(page_size=3, page_overlap=1))
+
+    assert requests_seen == [0, 2]
+    assert [issue.id for issue in issues] == [1, 2, 3, 4, 5]
+    assert issues[3].updated_on == ""

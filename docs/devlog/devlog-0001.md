@@ -536,3 +536,36 @@
 - 次の作業と担当：
   1. メンテナー：HX90 実機（PowerShell）で `uv sync`・実機ベンチマーク（`MAX_TEXT_LENGTH` 決定）・7日分スモーク同期（`is_private` 欠落警告の有無・APIキー権限確認）を実施してから初回全件同期を開始する。
   2. メンテナー：定期運用前または後続で、全体レビュー残項目（#3 ページング読み飛ばし対策、#5 多重起動防止ロック、#7 細かい点）および Issue #1 残項目の採否を判断する。
+
+## 20261216-rev7x9
+
+- 日時：2026-12-16 12:58 +09:00
+- 担当：メンテナー（人）、AI（全体レビュー残項目の実装・テスト・検証）
+- テーマ：同期バッチ多重起動防止、offsetページング読み飛ばし対策、および軽微堅牢化（#3・#5・#7）の実装
+- 課題：review-remaining-fixes
+- 確認した統合先のコミット：3041c91（`main`）
+- 前提・参照：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)、[20261216-rfmt4w](devlog-0001.md#20261216-rfmt4w)
+- 引継ぎ：リポジトリ全体レビュー（`20261216-b0oa3q`）の残提案3件（#3 offsetページングの読み飛ばし対策、#5 同期バッチの多重起動防止ロック、#7 `Retry-After` 上限・`updated_on` 欠落対策・`full` 全件スキップ時進捗表示）を実装・テスト・フォーマットし、全チェック通過を確認済み（未コミット）。これにより全体レビュー `20261216-b0oa3q` の指摘7件およびサブプロジェクト確認事項はすべて解消した。
+
+### [FACT] 全体レビュー残項目（#3・#5・#7）の実装内容と検証結果
+
+- 更新ファイル：
+  - [src/redmine_rag/redmine.py](../../src/redmine_rag/redmine.py)：`MAX_RETRY_AFTER_SECONDS = 60.0` と `math.isfinite` 検証による `Retry-After` 上限クランプ、`DEFAULT_PAGE_OVERLAP = 5` によるページ重複取得＋`seen_ids` 重複排除、`updated_on` の `None` 安全化（空文字正規化）を追加。
+  - [src/redmine_rag/db.py](../../src/redmine_rag/db.py)：`get_latest_updated_on` で空文字 `updated_on` を除外するよう修正。
+  - [src/redmine_rag/sync.py](../../src/redmine_rag/sync.py)：`SyncLockError` と OS ファイルロック `_acquire_sync_lock`（Windows `msvcrt.locking` / POSIX `fcntl.flock`、`*.sync.lock`）による多重起動防止、`get_latest_updated_on` フォールバック時の不正日時警告・`lookback_cutoff` 退避、`full` 再実行で全件 `skipped_unchanged` 時にも `on_progress` を呼ぶ改善を追加。
+  - [tests/test_redmine.py](../../tests/test_redmine.py)、[tests/test_db.py](../../tests/test_db.py)、[tests/test_sync.py](../../tests/test_sync.py)：上記各保護機能の単体テスト6件を追加。
+- 実行済み検証（最終コード編集後に実施）：
+  - `uv run --frozen --offline ruff format .`：`2 files reformatted, 27 files left unchanged`
+  - `uv run --frozen --offline ruff format --check .`：`29 files already formatted`
+  - `uv run --frozen --offline ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline mypy src tests scripts`：`Success: no issues found in 22 source files`
+  - `uv run --frozen --offline pytest -v`：`87 passed`
+  - `git diff --check` 異常なし、`.env` 不在（`.env.example` のみ）。
+
+### [OPEN] HX90実機導入およびIssue #1低優先残項目
+
+- 確認済みの範囲：全体レビュー（[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)）全7項目対応完了・自動テスト87件・Linter/Formatter・型チェック全通過。
+- 次の作業と担当：
+  1. メンテナー：変更内容を確認・コミットする。
+  2. メンテナー：HX90 実機（PowerShell）で `uv sync`・実機ベンチマーク（`MAX_TEXT_LENGTH` 決定）・7日分スモーク同期（`is_private` 欠落警告の有無・APIキー権限確認）・初回全件同期・WinSW/タスクスケジューラ配備を実施する（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
+  3. メンテナー：必要に応じて [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) の残る低優先 minor 3項目（`prune` 時の必要フィールド限定、5年超チケット整理、HFモデル `revision` 固定）を後続判断する。
