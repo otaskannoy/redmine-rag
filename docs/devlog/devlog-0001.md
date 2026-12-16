@@ -1073,3 +1073,38 @@
 
 - 承認者と根拠：メンテナー。本セッションでの「直してマージして」という指示による。
 - 適用範囲と反映先：本コミットを含めて PR #7 を `main` へマージする。
+
+## 20261216-3z6bc9
+
+- 日時：2026-12-16 21:40 +09:00
+- 担当：メンテナー（人：採否判断）、Claude Opus 5.5 / Claude Code（残項目の評価・記録・Issue へのコメント）
+- テーマ：Issue #1 の低優先 minor 残り3項目の採否
+- 課題：[Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1)
+- 確認した統合先のコミット：05a7206（`origin/main`）
+- 前提・参照：[20261216-mrg2p1](devlog-0001.md#20261216-mrg2p1)（PR #2 マージ時点の残項目）、[20261216-eh4fht](devlog-0001.md#20261216-eh4fht)（日次 `--prune` の採用）
+- 引継ぎ：3項目の採否を確定し、Issue #1 にコメントした。`revision` 固定は、HX90 のモデルキャッシュのリビジョンを確認してから実装する。Issue #1 はその PR のマージ後にクローズする。
+
+### [FACT] 残り3項目の評価
+
+- `prune` 時に取得するフィールドを絞る：`fetch_all_issue_ids`（`src/redmine_rag/redmine.py`）は ID を集めるために、本文・カスタムフィールドを含む `/issues.json` を全ページ取得している。Redmine の REST API には一覧で返すフィールドを絞るパラメータがない（実 Redmine では未確認）ため、アプリ側では通信量を減らせない。HX90 実機での `prune` は約4分（[20261216-hx90ok](devlog-0001.md#20261216-hx90ok)）。
+- 5年を超えたチケットの整理：PR #3 で日次タスクを `--mode incremental --prune` にした。`prune` は `fetch_all_issue_ids(updated_since=lookback_cutoff)`（`src/redmine_rag/sync.py`）で更新日5年以内のチケット ID だけを取得して照合するため、5年を超えたチケットは毎日 DB から外れる。1日に外れる件数は少なく、削除率50%の安全ガードにはかからない。
+- Hugging Face モデルの `revision` 固定：`RuriEncoder`（`src/redmine_rag/embedding.py`）は `SentenceTransformer(model_name, device=device)` で `revision` を指定していない。オンライン時は起動のたびに Hugging Face 上の最新版を確認するため、モデルが更新されると、問い合わせ側と保存済みの11,017件とでモデルが食い違ったまま、エラーなく検索精度が落ちるおそれがある。
+  - インストール済みの sentence-transformers は 6.3.0 で、`SentenceTransformer.__init__` に `revision` 引数があることを確認した。
+  - 開発環境（WSL）のキャッシュのリビジョンは `18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`（`~/.cache/huggingface/hub/models--cl-nagoya--ruri-v3-310m/refs/main`）。HX90 の値は未確認。
+- カスタムフィールド表示パーサの改善（PR #2 時点の残り4項目のうち1つ）は、JSON 形式での保存により解消済み（[20261216-rev7x9](devlog-0001.md#20261216-rev7x9)）。
+
+### [DECISION] Issue #1 残り3項目の採否
+
+- 承認者と根拠：メンテナー。本セッションでの「提案でOK」という返答による。
+- 適用範囲と反映先：
+  - `prune` 時のフィールド絞り込み：**不採用**。Redmine の負荷が問題になった場合は `--request-interval` で対処する。
+  - 5年を超えたチケットの整理：**対応済み**（PR #3 の日次 `--prune`）。追加の作業はしない。
+  - `revision` 固定：**採用**。HX90 で11,017件を埋め込んだときのリビジョンを固定値にする。`HF_HUB_OFFLINE=1` の設定を手順書に記載する。
+- Issue #1 へのコメント：https://github.com/otaskannoy/redmine-rag/issues/1#issuecomment-7770969475 。`revision` 固定の PR のマージ後にクローズする。
+
+### [OPEN] `revision` 固定の実装
+
+- 次の作業と担当：
+  1. メンテナー（2026-12-17、職場環境）：HX90 で `<HF_HOME>\hub\models--cl-nagoya--ruri-v3-310m\refs\main` の値を確認する（PowerShell の例：`Get-Content $env:HF_HOME\hub\models--cl-nagoya--ruri-v3-310m\refs\main`）。
+  2. Claude Code：その値で `revision` を固定し、`HF_HUB_OFFLINE=1` を手順書に記載する PR を作成する。値が開発環境と異なる場合は、HX90 の値を使う。
+  3. メンテナー：PR のマージ後に Issue #1 をクローズする。
