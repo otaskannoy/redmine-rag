@@ -92,12 +92,12 @@
 - `REDMINE_PROJECT_ID`: 取得対象プロジェクトの識別子またはID（任意。未指定時はAPIキーで見える全プロジェクト）
 - `REDMINE_CUSTOM_FIELDS`: 埋め込みに含めるカスタムフィールド名のカンマ区切り（既定 `現象,原因,対応`）
 - `DB_PATH`: SQLiteファイルのパス
-- `MAX_TEXT_LENGTH`: 埋め込み前にチケット本文（および問い合わせ文）を切り詰める文字数（既定 4000）。`POST /search` の `query` の上限（4000文字）は固定値で、この設定では変わらない。4000 より小さくすると、上限内の問い合わせでも埋め込み前に切り詰められる
+- `MAX_TEXT_LENGTH`: 埋め込み対象テキスト（件名＋カスタムフィールド＋説明を連結したもの。問い合わせ文も同様）を埋め込み前に切り詰める文字数（既定 4000）。`POST /search` の `query` の上限（4000文字）は固定値で、この設定では変わらない。4000 より小さくすると、上限内の問い合わせでも埋め込み前に切り詰められる
 - `HOST` / `PORT`: APIサーバーの待ち受け（既定 0.0.0.0 / 8000）
 - `MAX_CONCURRENT_ENCODES`: `POST /search` クエリ推論の同時実行数上限（既定 1）
 - `SEARCH_RATE_LIMIT_REQUESTS` / `SEARCH_RATE_LIMIT_WINDOW_SECONDS`: 送信元IPごとの検索レート制限回数とウィンドウ秒数（既定 60回 / 60秒、`0` で制限無効）
 - `ENABLE_DOCS`: Swagger `/docs`・`/redoc`・`/openapi.json` の有効化（既定 `false`）
-- `HF_HOME`: Hugging Face のモデルキャッシュの場所（アプリではなく `sentence-transformers` / `huggingface_hub` が参照する。WinSW とタスクスケジューラで共通のパスを指定することを推奨）
+- `HF_HOME`: Hugging Face のモデルキャッシュの場所（アプリではなく `sentence-transformers` / `huggingface_hub` が参照する。WinSW とタスクスケジューラでキャッシュを共有するため、両方に同じ**絶対パス**を指定することを推奨。相対パスは作業ディレクトリによって指す場所が変わる）
 
 .env ファイルは作成・読み込み禁止。設定項目は .env.example のみに定義すること。
 
