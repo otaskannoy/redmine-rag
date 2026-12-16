@@ -609,3 +609,30 @@
 
 - 確認済みの範囲：上記の再現結果。Windows でのロック動作とプロキシ設定の有無は未確認。
 - 次の作業と担当：メンテナーが指摘1〜5の採否を判断する。
+
+## 20261216-hxbat5
+
+- 日時：2026-12-16 13:54 +09:00
+- 担当：メンテナー（人）、AI（HX90持ち込み用エクスポートバッチ作成）
+- テーマ：HX90 持ち込み用クリーンコピーバッチ（`scripts/export_hx90.bat`）の作成
+- 課題：hx90-export-script
+- 確認した統合先のコミット：446d6f9（ローカル `main`）
+- 前提・参照：[20261216-rev7x9](devlog-0001.md#20261216-rev7x9)、[.gitattributes](../../.gitattributes)
+- 引継ぎ：`HEAD` の追跡対象ファイルのみを `../redmine-rag-hx90` へ毎回クリーンに展開する [scripts/export_hx90.bat](../../scripts/export_hx90.bat) を作成済み（未コミット）。CRLF・ASCII-only・`git diff --check` を確認済みだが、WSL からの `cmd.exe` 呼び出しは応答せず中断したため Windows 側での実実行は未確認。なお別セッションの2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘1〜5は未対応のまま残っている。
+
+### [FACT] export_hx90.bat の実装内容と検証結果
+
+- 作成ファイル：[scripts/export_hx90.bat](../../scripts/export_hx90.bat)
+  - `git archive --format=tar` + `tar -xf` により、`.venv`・`.git`・`.env`・各種キャッシュを除外した `HEAD` の追跡対象ファイルのみを既定先 `%REPO_ROOT%\..\redmine-rag-hx90`（または第1引数）へクリーン展開する。未コミット変更がある場合は `[WARN]` を出して続行する。
+- 実行済み検証：
+  - `python3` による検証：`crlf_lines: 85 ascii: True`（CRLF 改行・ASCII のみ）
+  - `git diff --check scripts/export_hx90.bat`：異常なし
+- 未検証・中断：
+  - WSL2 から `/mnt/c/Windows/System32/cmd.exe /c 'scripts\export_hx90.bat'` を試行したが応答せず中断したため、Windows 環境での実実行は未確認。
+
+### [OPEN] Windows 側でのバッチ実実行および 2回目全体レビュー指摘の採否
+
+- 確認済みの範囲：[scripts/export_hx90.bat](../../scripts/export_hx90.bat) の CRLF・ASCII・構文記述まで確認済み。
+- 次の作業と担当：
+  1. メンテナー：Windows 側コマンドプロンプト／PowerShell で `scripts\export_hx90.bat` を実実行し、出力結果を確認する。
+  2. メンテナー：2回目全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘1〜5の採否を判断する。
