@@ -848,7 +848,7 @@
 - 軽微指摘2（HTTP 422 の案内が、カテゴリの文字数超過など、問い合わせ内容以外のエラーでも文字数上限の案内になる）：**反映した**。FastAPI の 422 応答の `detail[].loc` の末尾で項目を判別し、`category` ならカテゴリの上限（200文字）、`query` なら問い合わせ内容の上限（1〜4000文字）、それ以外は「入力内容を確認してください」と表示する。カテゴリ入力欄に `data-max-length="200"` を持たせ、`tests/test_api.py` で API の `MAX_CATEGORY_LENGTH` と一致することを検査する。
   - 422 応答の `loc` は、FastAPI の TestClient で確認した（4001文字の `query` → `['body', 'query']`、201文字の `category` → `['body', 'category']`、空白だけの `query` → `['body', 'query']`）。
   - UI の関数は Node.js で DOM を模して確認した（`category`・`query`・`top_k`・JSON でない応答の4パターンで、それぞれ意図した文言になる。429・500 の文言と、JST 変換・解釈できない値・空の値の表示も確認した）。
-- 軽微指摘3（指摘1のコード修正が担当未定のまま devlog にだけ残っている。Issue などで追跡するとよい）：**未対応**。GitHub に Issue を作るかどうか、メンテナーの判断を待つ。
+- 軽微指摘3（指摘1のコード修正が担当未定のまま devlog にだけ残っている。Issue などで追跡するとよい）：メンテナーの指示により [Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5) を作成した（原因・再現結果・修正案・完了条件を記載。担当は未定）。
 - 検証（WSL2、いずれも `uv run --frozen --offline`）：`pytest -q`：`91 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過。`git diff --check`：異常なし。
 - 未検証：ブラウザでの実際の表示と操作。
 
@@ -856,4 +856,4 @@
 
 - 次の作業と担当：
   1. メンテナー：ブラウザで文字数表示・エラー表示・JST 表示を確認し、PR #4 のマージを判断する。
-  2. メンテナー：指摘1のコード修正を GitHub Issue で追跡するかを判断する（作成する場合は Claude Code が起票できる）。
+  2. 担当未定（メンテナーが割り当てる）：指摘1のコード修正（[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5)）。
