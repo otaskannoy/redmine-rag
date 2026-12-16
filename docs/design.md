@@ -57,7 +57,7 @@
 - 公開形態: パブリックリポジトリ（MITライセンス）。
 - 機密情報・環境変数管理: Redmine APIキー、Redmine URL、対象プロジェクトIDなどの社内固有情報はプロセス環境変数（PowerShell、タスクスケジューラ実行ユーザーの環境変数、または WinSW の `<env>`）から供給する。`.env` ファイルの作成・読み込みは禁止し、リポジトリには定義例としての `.env.example` のみを置く（LLMにも機密値は渡さない）。
 - キャッシュ・通信の注意点:
-  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通パス（例: `%BASE%\cache\huggingface`）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。
+  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通の絶対パス（例: `%BASE%\cache\huggingface`。WinSW の `%BASE%` は WinSW の実行ファイルと設定 XML を置いたディレクトリの絶対パスに展開される）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。
   - `REDMINE_URL` が平文 `http://` の場合は APIキー平文送信リスクを知らせる警告ログを出力する（可能なら `https://` を使用する）。
 - 留保事項: gitleaks や pre-commit フックによる機械的ブロックは初期段階では見送り、必要に応じて後から導入する。
 
