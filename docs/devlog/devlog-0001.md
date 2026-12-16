@@ -569,3 +569,43 @@
   1. メンテナー：変更内容を確認・コミットする。
   2. メンテナー：HX90 実機（PowerShell）で `uv sync`・実機ベンチマーク（`MAX_TEXT_LENGTH` 決定）・7日分スモーク同期（`is_private` 欠落警告の有無・APIキー権限確認）・初回全件同期・WinSW/タスクスケジューラ配備を実施する（[docs/design.md](../design.md) セクション5の残り要確認事項確認を含む）。
   3. メンテナー：必要に応じて [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) の残る低優先 minor 3項目（`prune` 時の必要フィールド限定、5年超チケット整理、HFモデル `revision` 固定）を後続判断する。
+
+## 20261216-q8w3nd
+
+- 日時：2026-12-16 13:12 +09:00
+- 担当：メンテナー（人）、Claude Opus 5.5 / Claude Code（リポジトリ全体のコードレビュー。コード変更なし）
+- テーマ：リポジトリ全体レビュー（多重起動防止・ページング重複の追加後）
+- 課題：full-review-2
+- 確認した統合先のコミット：3041c91（`origin/main`）。レビュー対象はローカル `main` の 446d6f9（未 push）
+- 前提・参照：[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)、[20261216-rev7x9](devlog-0001.md#20261216-rev7x9)
+- 引継ぎ：下記 [PROPOSAL] の1・2は初回全件同期・定期運用の開始前に対応することを推奨する。採否はメンテナーが判断する。
+
+### [FACT] 検証結果（446d6f9、WSL2）
+
+- `pytest -q`：`87 passed`。`ruff check .`・`ruff format --check .`・`mypy src tests scripts`：すべて通過（いずれも `uv run --frozen --offline`）。
+- 以下は偽の Redmine 応答（`httpx.MockTransport`、ダミーチケット）で再現した。HX90 実機・実 Redmine・Windows では未確認。
+  - 全件500件の `full` を3ページ目で失敗させた後に `incremental` を実行すると正常終了し、350〜360件が未登録のまま残る。次の `incremental` でも補われない。カーソル未記録時（`MAX(updated_on)` を起点にする）と、7日分の疎通同期でカーソル記録済みの時の両方で発生する。
+  - 非公開チケットを閲覧できない API キーでは、非公開化されたチケットが `incremental` の応答に現れず、DB に残る。`--prune` を付けると削除される。
+  - 環境変数 `HTTP_PROXY` があると、`trigger_reload` の `127.0.0.1` 宛て要求がプロキシへ送られ、`ReloadError` になる。
+  - ページ取得の間に先行チケットが6件以上一覧から消えると、重複幅5件を超えた分を読み飛ばす（6件で1件、20件で15件）。5件以下では読み飛ばさない。
+- 該当箇所（446d6f9 時点の行番号）：
+  - 指摘1：`src/redmine_rag/sync.py:248-272`（取得起点の決定）、`src/redmine_rag/sync.py:311`（カーソル保存）
+  - 指摘2：`src/redmine_rag/sync.py:283-286`（非公開検出時の削除）、`deploy/winsw/README.md:52`（日次タスクの引数例）、`README.md:10`・`docs/design.md:61`（差分同期で削除するという記述）
+  - 指摘3：`src/redmine_rag/sync.py:131`
+  - 指摘4：`src/redmine_rag/redmine.py:282`
+  - 指摘5：`src/redmine_rag/static/index.html:251`（入力欄）、`src/redmine_rag/static/index.html:394`（更新日時）、`src/redmine_rag/seed.py:216`（投入先の既定値）
+- 指摘1の欠落は、`full` を最後まで再実行すれば解消する（コードの読み取りによる。再現スクリプトでは未実施）。
+- 問題がなかった点：UI はチケット内容を `textContent` で表示し、`innerHTML` 等を使っていない。`POST /admin/reload` は `127.0.0.1` と `::1` 以外を403で拒否する。追跡対象ファイル（`uv.lock` を除く）を URL・メールアドレス・トークン形式・APIキー設定値・プライベートIPで検索し、実在の値と見られるものはなかった（例示用とテスト用の値のみ）。
+
+### [PROPOSAL] レビュー指摘（優先度順）
+
+1. 中断した `full` の後の `incremental` で未取得分が恒久的に欠落する（[sync.py](../../src/redmine_rag/sync.py) の `sync_issues`）：`full` 開始時にカーソルを削除し、カーソルのない `incremental` は `MAX(updated_on)` ではなく `lookback_cutoff` を起点に、`updated_on` が一致するチケットをスキップして取得する案。design.md 3.2 の変更を伴う。
+2. 推奨構成（非公開を閲覧できない専用キー）では、非公開化の反映が週次 `prune` まで遅れる：日次タスクを `--mode incremental --prune` にし、README・design.md の「差分同期で削除する」の記述を、キーの権限による違いが分かるように直す案。
+3. `trigger_reload` の `httpx.Client` に `trust_env=False` を指定し、プロキシ設定の影響を受けないようにする案。
+4. ページ重複で読み飛ばしを検知する：2ページ目以降に取得済み ID が1件も含まれなければ、位置を戻して再取得するか中断する案。
+5. 細かい点：UI の入力欄に4000文字の上限表示がなく、超過時は「HTTP 422」とだけ表示される。更新日時が UTC のまま表示される。`redmine-rag-seed` の既定の投入先が本番と同じ DB。同期ロック・ページ重複・`Retry-After` 上限・`custom_fields_text` の JSON 形式が design.md に未反映。自動テストを実行する CI がない。
+
+### [OPEN] 指摘の採否
+
+- 確認済みの範囲：上記の再現結果。Windows でのロック動作とプロキシ設定の有無は未確認。
+- 次の作業と担当：メンテナーが指摘1〜5の採否を判断する。
