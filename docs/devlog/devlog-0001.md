@@ -1339,3 +1339,33 @@
   1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
   2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
   3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8r3x
+
+- 日時：2026-12-17 15:23 +09:00
+- 担当：メンテナー（人：PR #8 3回目レビュー通知・修正指示）、Gemini 4 Neon / Antigravity CLI（指摘対応・テスト追加・PR更新）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) Gemini 3回目レビュー指摘2件の反映
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`263b29c`）
+- 前提・参照：[20261217-pr8r2x](devlog-0001.md#20261217-pr8r2x)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の Gemini Code Assist 3回目レビュー（Medium 2件）を精査して2件とも反映・テストし、`pytest` 113件・`ruff`・`mypy` 全通過を確認して `feat/slack-adapter` へプッシュ。次は HX90 実機確認へ進む。
+
+### [FACT] Gemini 3回目レビュー指摘の反映内容と検証結果
+
+- 修正内容（[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)）：
+  - `SlackAdapterService` で共有 `httpx.Client`（`trust_env=False`・`timeout=15.0`）を保持・再利用し、`search_tickets(..., client=...)` へ渡してリクエスト毎の TCP 接続生成を回避。`close()` と `main()` の `try/finally` クローズ、`create_bolt_app(..., service=...)` を追加。
+  - `_UserRateLimiter` に `cleanup_interval_seconds=60.0` と `_last_cleanup` を追加し、バケット数 1,024 超過時の期限切れ掃除を一定間隔に制限。
+- テスト・検証結果（最終コード編集後に実施）：
+  - [tests/test_slack_adapter.py](../../tests/test_slack_adapter.py) に `test_slack_adapter_service_reuses_http_client_and_closes` および `test_user_rate_limiter_throttles_cleanup` を追加。
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`113 passed`
+
+### [OPEN] HX90 実機確認と PR #8 のマージ
+
+- 確認済みの範囲：PR #8 の3回目レビュー指摘反映および自動テスト 113 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。

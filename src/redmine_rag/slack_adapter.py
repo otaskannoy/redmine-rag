@@ -156,9 +156,17 @@ def load_slack_config(environ: Mapping[str, str] | None = None) -> SlackAdapterC
 class _UserRateLimiter:
     """Thread-safe sliding-window per-user rate limiter."""
 
-    def __init__(self, max_requests: int, window_seconds: float) -> None:
+    def __init__(
+        self,
+        max_requests: int,
+        window_seconds: float,
+        *,
+        cleanup_interval_seconds: float = 60.0,
+    ) -> None:
         self._max_requests = max_requests
         self._window_seconds = window_seconds
+        self._cleanup_interval_seconds = cleanup_interval_seconds
+        self._last_cleanup: float = 0.0
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
 
@@ -168,7 +176,11 @@ class _UserRateLimiter:
         now = time.monotonic()
         cutoff = now - self._window_seconds
         with self._lock:
-            if len(self._buckets) > 1024:
+            if (
+                len(self._buckets) > 1024
+                and now - self._last_cleanup >= self._cleanup_interval_seconds
+            ):
+                self._last_cleanup = now
                 stale = [
                     key
                     for key, stamps in self._buckets.items()
@@ -193,6 +205,7 @@ def search_tickets(
     category: str | None = None,
     timeout: float = 15.0,
     transport: httpx.BaseTransport | None = None,
+    client: httpx.Client | None = None,
 ) -> list[SlackSearchHit]:
     """Call POST /search on the local FastAPI server bypassing proxy env vars."""
     payload: dict[str, Any] = {"query": query, "top_k": top_k}
@@ -200,8 +213,11 @@ def search_tickets(
         payload["category"] = category.strip()
 
     try:
-        with httpx.Client(timeout=timeout, transport=transport, trust_env=False) as client:
+        if client is not None:
             response = client.post(search_url, json=payload)
+        else:
+            with httpx.Client(timeout=timeout, transport=transport, trust_env=False) as temp_client:
+                response = temp_client.post(search_url, json=payload)
     except httpx.RequestError as exc:
         raise SlackSearchError(f"Failed to connect to search API {search_url}: {exc}") from exc
 
@@ -262,12 +278,16 @@ class SlackAdapterService:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._config = config
-        self._transport = transport
+        self._client = httpx.Client(timeout=15.0, transport=transport, trust_env=False)
         self._rate_limiter = _UserRateLimiter(
             config.rate_limit_requests,
             float(config.rate_limit_window_seconds),
         )
         init_slack_db(config.db_path)
+
+    def close(self) -> None:
+        """Close the shared HTTP client."""
+        self._client.close()
 
     def is_channel_allowed(self, channel_id: str | None) -> bool:
         """Return True only when allowlist is non-empty and contains channel_id."""
@@ -341,7 +361,7 @@ class SlackAdapterService:
                 self._config.search_url,
                 raw_query,
                 top_k=5,
-                transport=self._transport,
+                client=self._client,
             )
         except SlackSearchError as exc:
             logger.warning("Search API error in /redmine: %s", exc)
@@ -424,7 +444,7 @@ class SlackAdapterService:
                 stored.query,
                 top_k=5,
                 category=target_category,
-                transport=self._transport,
+                client=self._client,
             )
         except SlackSearchError as exc:
             logger.warning("Search API error in category filter: %s", exc)
@@ -583,6 +603,7 @@ def create_bolt_app(
     *,
     transport: httpx.BaseTransport | None = None,
     token_verification_enabled: bool = True,
+    service: SlackAdapterService | None = None,
 ) -> Any:
     """Create and wire a Slack Bolt App with Socket Mode handlers."""
     try:
@@ -593,7 +614,7 @@ def create_bolt_app(
         ) from exc
 
     app = App(token=config.bot_token, token_verification_enabled=token_verification_enabled)
-    service = SlackAdapterService(config, transport=transport)
+    service = service or SlackAdapterService(config, transport=transport)
 
     @app.command("/redmine")
     def _on_command(
@@ -664,5 +685,9 @@ def main() -> None:
         ) from exc
 
     cfg = load_slack_config()
-    app = create_bolt_app(cfg)
-    SocketModeHandler(app, cfg.app_token).start()
+    service = SlackAdapterService(cfg)
+    app = create_bolt_app(cfg, service=service)
+    try:
+        SocketModeHandler(app, cfg.app_token).start()
+    finally:
+        service.close()

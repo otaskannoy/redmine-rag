@@ -17,6 +17,7 @@ from redmine_rag.slack_adapter import (
     SlackAdapterConfig,
     SlackAdapterService,
     SlackSearchError,
+    _UserRateLimiter,
     create_bolt_app,
     load_slack_config,
     search_tickets,
@@ -530,3 +531,67 @@ def test_search_tickets_wraps_request_error_and_modal_caps_issue_digits(tmp_path
         assert row is not None
         assert int(row["issue_id"]) == 0
         assert str(row["comment"]) == "桁数超過"
+
+
+def test_slack_adapter_service_reuses_http_client_and_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"results": []})
+
+    cfg = _make_config(tmp_path)
+    service = SlackAdapterService(cfg, transport=httpx.MockTransport(ok_handler))
+    shared_client = service._client
+
+    original_post = shared_client.post
+    post_client_ids: list[int] = []
+
+    def wrapped_post(*args: Any, **kwargs: Any) -> httpx.Response:
+        post_client_ids.append(id(shared_client))
+        return original_post(*args, **kwargs)
+
+    monkeypatch.setattr(shared_client, "post", wrapped_post)
+
+    service.handle_command(
+        lambda: None,
+        lambda **kw: None,
+        {"user_id": "U001", "channel_id": "C_ALLOWED", "text": "1回目"},
+    )
+    service.handle_command(
+        lambda: None,
+        lambda **kw: None,
+        {"user_id": "U001", "channel_id": "C_ALLOWED", "text": "2回目"},
+    )
+
+    assert len(calls) == 2
+    assert post_client_ids == [id(shared_client), id(shared_client)]
+    assert not service._client.is_closed
+    service.close()
+    assert service._client.is_closed
+
+
+def test_user_rate_limiter_throttles_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 100.0
+    monkeypatch.setattr("redmine_rag.slack_adapter.time.monotonic", lambda: now)
+
+    limiter = _UserRateLimiter(max_requests=5, window_seconds=10.0, cleanup_interval_seconds=60.0)
+    for i in range(1025):
+        assert limiter.allow(f"u{i}") is True
+    assert len(limiter._buckets) == 1025
+
+    # Triggers initial cleanup at t=100.0 (now - 0.0 >= 60.0); none stale yet.
+    assert limiter.allow("u_trigger") is True
+    assert len(limiter._buckets) == 1026
+
+    # All prior buckets are stale at t=120.0 (window=10s), but cleanup is throttled (< 60s).
+    now = 120.0
+    assert limiter.allow("u_throttled") is True
+    assert len(limiter._buckets) == 1027
+
+    # Once cleanup_interval_seconds (60s) has elapsed, stale buckets are purged.
+    now = 160.0
+    assert limiter.allow("u_after") is True
+    assert list(limiter._buckets.keys()) == ["u_after"]
