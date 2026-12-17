@@ -19,7 +19,7 @@ Slack ──Socket Mode(WebSocket, 外向き)──> slack_adapter (Bolt for Pyt
 
 - アダプタはWinSWで2つ目のサービスとして常駐（検索サーバーとは別サービス。片方が落ちてももう片方は生きる）。2つ目のサービス用の配置物（例: `redmine-rag-slack-service.exe` / `redmine-rag-slack-service.xml`）も `.gitignore` に追加し、XMLテンプレートには実トークンを書かない
 - ローカルの `POST http://127.0.0.1:<PORT>/search` 呼び出しには `httpx` の `trust_env=False` を指定し、プロキシ環境変数（`HTTP_PROXY` 等）の影響を受けないようにする
-- `slack-bolt` 等の追加依存は `pyproject.toml` の optional dependency（例: `[project.optional-dependencies] slack = [...]`）にするかメイン依存にするかを着工時に確定する
+- `slack-bolt` 等の追加依存は `pyproject.toml` の optional dependency（`[project.optional-dependencies] slack = ["slack-bolt>=1.21.0"]`、`uv sync --extra slack`）として分離する（2026-12-17 メンテナー決定）
 - トークン・権限制御は環境変数のみ（リポジトリへコミットしない）:
   - `SLACK_BOT_TOKEN`（`xoxb-`）
   - `SLACK_APP_TOKEN`（`xapp-`、`connections:write`）
@@ -152,7 +152,7 @@ CREATE TABLE feedback (
 
 ## 実装の切り方（委譲用）
 
-0. UTM 配下の HX90 から Slack Socket Mode（外向き WebSocket）が通るかの最小疎通確認
+0. UTM 配下の HX90 から Slack Socket Mode（外向き WebSocket）が通るかの最小疎通確認（2026-12-17 確認完了：専用プライベートチャンネルで `/redmine テスト` の ephemeral 応答を確認）
 1. マニフェスト＋アダプタ雛形（`/redmine` → `SLACK_ALLOWED_CHANNEL_IDS` ホワイトリスト制御（未設定時は全拒否）→ `/search` → ephemeral表示、モックでテスト）
 2. Block Kit整形（タイトルの個人情報自動マスク・一意 `action_id`・75文字切り詰め・エスケープの単体テスト）
 3. 監査ログ・フィードバック記録（ボタン＋モーダル＋SQLite、カテゴリ絞り込み再検索、feedback集計の簡易CLI）

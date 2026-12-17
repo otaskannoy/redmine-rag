@@ -1,0 +1,22 @@
+display_information:
+  name: redmine-rag
+  description: Redmine類似チケット検索
+features:
+  bot_user:
+    display_name: redmine-rag
+    always_online: false
+  slash_commands:
+    - command: /redmine
+      description: 類似チケットを検索
+      usage_hint: "[問い合わせ内容]"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+settings:
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

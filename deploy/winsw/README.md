@@ -63,3 +63,25 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
   ```text
   --mode prune
   ```
+
+## 3. Slack アダプタの常駐化（WinSW・任意）
+
+Slack Socket Mode アダプタ（`redmine-rag-slack`）を併用する場合は、検索サーバーとは別サービスとして 2 つ目の WinSW サービスを登録します。
+
+1. 先に Slack 依存を含めて同期します（**注意**: 以後のアップデート時も `--extra slack` を付けずに `uv sync` すると `slack-bolt` が削除されるため、必ず `--extra slack` を付けて実行してください）：
+   ```powershell
+   uv sync --extra slack
+   ```
+2. `WinSW-x64.exe` をリポジトリルートへ `redmine-rag-slack-service.exe` としてコピーし、[redmine-rag-slack.xml](redmine-rag-slack.xml) を `redmine-rag-slack-service.xml` としてコピーします（いずれも `.gitignore` 対象）。
+3. `redmine-rag-slack-service.xml` の `SLACK_BOT_TOKEN`・`SLACK_APP_TOKEN`・`SLACK_ALLOWED_CHANNEL_IDS` を実値に書き換えます（テンプレート XML には実トークン・実チャンネル ID を記入しないでください）。
+   - `SLACK_ALLOWED_CHANNEL_IDS` が空のまま起動すると、安全側（全員拒否）として動作します。
+4. 管理者権限の PowerShell でサービスを登録・起動します：
+   ```powershell
+   .\redmine-rag-slack-service.exe install
+   .\redmine-rag-slack-service.exe start
+   .\redmine-rag-slack-service.exe status
+   ```
+5. 集計確認（`redmine-rag-slack-stats`）：
+   ```powershell
+   uv run --extra slack redmine-rag-slack-stats
+   ```

@@ -1236,3 +1236,193 @@
   1. メンテナー：本設計メモの更新を確認・コミットする。
   2. メンテナー：Slack 送信の社内許可、Free プランのインテグレーション枠・グローバル ML オプトアウト状況、および監査ログ・検索ログの保持期間を確認・決定する。
   3. メンテナー／AI：着工時（ステップ 0）に HX90 から Slack Socket Mode の最小疎通確認を行う。
+
+## 20261217-slkimp
+
+- 日時：2026-12-17 13:15 +09:00
+- 担当：メンテナー（人：Slackアプリ作成・トークン発行・HX90ステップ0疎通確認・optional依存方針決定）、Gemini 4 Neon / Antigravity CLI（Slackアダプタ実装・テスト・配備テンプレート作成）
+- テーマ：Slack Socket Mode アダプタの実装（ステップ 1〜4、`--extra slack` 構成）
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）
+- 前提・参照：[docs/slack-adapter-design.md](../slack-adapter-design.md)、[20261217-slksec](devlog-0001.md#20261217-slksec)
+- 引継ぎ：HX90 でのステップ 0（UTM 配下からの Socket Mode 最小疎通確認）成功に続き、optional dependency（`uv sync --extra slack`）構成で Slack アダプタ一式（マスキング・監査/フィードバック SQLite・Block Kit・Socket Mode ハンドラ・マニフェスト・WinSW テンプレート・テスト 16 件）を実装し、`pytest` 108 件・`ruff`・`mypy`（30 ファイル）全通過を確認済み（未コミット）。
+
+### [DECISION] Slack 依存の optional dependency 化
+
+- 承認者と根拠：メンテナー（2026-12-17 対話にて「Slack なし構成をきれいに分離したい → optional dependency（`--extra slack`）」を選択）
+- 適用範囲と反映先：
+  - `slack-bolt` を [pyproject.toml](../../pyproject.toml) の `[project.optional-dependencies] slack` へ配置し、`uv sync --extra slack` で導入する（[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、[docs/slack-adapter-design.md](../slack-adapter-design.md) に反映）。
+
+### [FACT] ステップ 0 疎通確認およびステップ 1〜4 実装・検証結果
+
+- ステップ 0（HX90 実機・メンテナー実施）：
+  - 専用プライベートチャンネル作成、マニフェストによる Slack アプリ作成、`connections:write` 付き App-Level Token・Bot Token 発行後、HX90 から `uv run --with slack-bolt` で Socket Mode 起動（`Bolt app is running!`）し、専用チャンネルで `/redmine テスト` の ephemeral 応答成功を確認（2026-12-17）。
+- 実装・更新ファイル：
+  - パッケージ・設定：[pyproject.toml](../../pyproject.toml)（`slack` extra・`redmine-rag-slack`・`redmine-rag-slack-stats`）、[uv.lock](../../uv.lock)、[.gitignore](../../.gitignore)、[.env.example](../../.env.example)
+  - 既存 API：[src/redmine_rag/api.py](../../src/redmine_rag/api.py)（`POST /search` の IP レート制限から `LOCAL_ALLOWED_HOSTS` を除外）
+  - Slack アダプタ：[src/redmine_rag/slack_masking.py](../../src/redmine_rag/slack_masking.py)（メール・電話・IP・認証情報・敬称付き個人名マスク、取引先会社名非マスク、mrkdwn エスケープ、JST 変換）、[src/redmine_rag/slack_store.py](../../src/redmine_rag/slack_store.py)（監査ログ・フィードバック別 SQLite・統計 CLI）、[src/redmine_rag/slack_blocks.py](../../src/redmine_rag/slack_blocks.py)（最小送信 Block Kit・一意 `action_id`・75文字切り詰め・モーダル）、[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)（`SLACK_ALLOWED_CHANNEL_IDS` fail-closed 制御・`trust_env=False`・ユーザー単位レート制限・Bolt ハンドラ）
+  - 配備・ドキュメント：[deploy/slack/manifest.yaml](../../deploy/slack/manifest.yaml)、[deploy/winsw/redmine-rag-slack.xml](../../deploy/winsw/redmine-rag-slack.xml)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、[README.md](../../README.md)、[docs/slack-adapter-design.md](../slack-adapter-design.md)
+  - テスト：[tests/test_api.py](../../tests/test_api.py)、[tests/test_slack_masking.py](../../tests/test_slack_masking.py)、[tests/test_slack_store.py](../../tests/test_slack_store.py)、[tests/test_slack_blocks.py](../../tests/test_slack_blocks.py)、[tests/test_slack_adapter.py](../../tests/test_slack_adapter.py)
+- 実行済み検証（最終コード編集後に実施）：
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`108 passed`
+
+### [OPEN] コミット・HX90 実機反映・運用確認
+
+- 確認済みの範囲：ステップ 0 実機 Socket Mode 疎通およびステップ 1〜4 の実装・モックベース単体テスト 108 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：変更内容を確認・コミット・`push` する。
+  2. メンテナー：HX90 へ最新版を反映し、`uv sync --extra slack` 後にテストチャンネルで `/redmine` 実検索・カテゴリ絞り込み・ボタン/モーダル・`redmine-rag-slack-stats`・WinSW 2つ目サービス常駐を確認する。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8rev
+
+- 日時：2026-12-17 14:25 +09:00
+- 担当：メンテナー（人：PR #8 作成確認・レビュー対応指示）、Gemini 4 Neon / Antigravity CLI（PR #8 作成・レビュー指摘精査・修正実装・テスト）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)（Slack Socket Mode アダプタ）レビュー指摘の精査・反映
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`53938d6`）
+- 前提・参照：[20261217-slkimp](devlog-0001.md#20261217-slkimp)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 に対する Muse レビュー（マージ可・軽微指摘4点）および Gemini Code Assist レビュー（インライン指摘6点）を精査し、採用した6点（Windows 向け JST 定義変更、WAL 初期化1回化、ボタン `value` 上限対策、`SLACK_SEARCH_URL` ループバック限定検証、フィードバック系ハンドラのチャンネル許可チェック、`views_open` 例外処理）を反映・テストし、`pytest` 110 件・`ruff`・`mypy` 全通過を確認済み。次は HX90 実機で PR #8 内容を実 `/search` 連動・カテゴリ絞り込み・WinSW 2つ目サービス確認したうえでマージする。
+
+### [FACT] PR #8 レビュー指摘の精査・対応と検証結果
+
+- Muse レビュー対応（[PR #8 コメント](https://github.com/otaskannoy/redmine-rag/pull/8)）：
+  - **反映（3件）**：`helpful` / `missing` アクションおよびモーダル送信時の元 `search_id` に対する `is_channel_allowed` チェック追加（[slack_adapter.py](../../src/redmine_rag/slack_adapter.py)）、`SLACK_SEARCH_URL` のループバックホスト限定検証（`127.0.0.1` / `localhost` / `::1`）追加、カテゴリ絞り込みボタン `value` 内のカテゴリ文字列 200 文字制限（`MAX_CATEGORY_VALUE_LENGTH = 200`、[slack_blocks.py](../../src/redmine_rag/slack_blocks.py)）追加。
+  - **見送り（1件）**：IPv6 や「パスワードは○○」形式マスクは運用で漏れ事例が出た際に追加する。
+- Gemini Code Assist レビュー対応：
+  - **反映（3件）**：`ZoneInfo("Asia/Tokyo")` を Windows 上で `tzdata` 不要な `timezone(timedelta(hours=9))` へ変更（[slack_masking.py](../../src/redmine_rag/slack_masking.py)）、`PRAGMA journal_mode=WAL;` を `open_slack_connection` から `init_slack_db` へ移動（[slack_store.py](../../src/redmine_rag/slack_store.py)）、`client.views_open` の `try/except` ログ出力追加（[slack_adapter.py](../../src/redmine_rag/slack_adapter.py)）。
+  - **不採用（3件）**：`token_verification_enabled=False` 提案は `SLACK_SIGNING_SECRET`（HTTP署名検証）と Bot Token の `auth.test` 確認の誤認であり、`True` 維持が安全。ひらがな名パターン `[ぁ-ん]` 追加は「担当の田中様」等の助詞・一般語誤爆が多いため見送り。URL 内 `&` 非エスケープは Redmine チケット URL（`/issues/<id>`）に `&` を含まず mrkdwn 推奨に反するため現行維持。
+- テスト追加・検証結果（最終コード編集後に実施）：
+  - [tests/test_slack_blocks.py](../../tests/test_slack_blocks.py)、[tests/test_slack_adapter.py](../../tests/test_slack_adapter.py) に上記6点の検証を追加。
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`110 passed`
+
+### [OPEN] HX90 実機確認と PR #8 のマージ
+
+- 確認済みの範囲：PR #8 のレビュー指摘反映および自動テスト 110 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8r2x
+
+- 日時：2026-12-17 15:00 +09:00
+- 担当：メンテナー（人：再レビュー通知・修正指示）、Gemini 4 Neon / Antigravity CLI（再レビュー指摘反映・テスト・PR更新）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) Gemini 再レビュー指摘2件の反映
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`f1a63a3`）
+- 前提・参照：[20261217-pr8rev](devlog-0001.md#20261217-pr8rev)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の Gemini Code Assist 2回目レビュー（Critical/High 0件、Medium 2件）の指摘2件を反映し、`pytest` 111件・`ruff`・`mypy` 全通過を確認して `feat/slack-adapter` へプッシュ。
+
+### [FACT] Gemini 再レビュー指摘の反映内容と検証結果
+
+- 修正内容（[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)）：
+  - `search_tickets` の例外捕捉を `httpx.TransportError` から `httpx.RequestError` へ拡張し、タイムアウト等の全リクエスト起因例外を `SlackSearchError` に変換。
+  - `handle_missing_submission` のチケット番号パースに `len(digits) <= 10` の桁数制限を追加（超過時は `issue_id=0` 扱い）。
+- テスト・検証結果（最終コード編集後に実施）：
+  - [tests/test_slack_adapter.py](../../tests/test_slack_adapter.py) に `test_search_tickets_wraps_request_error_and_modal_caps_issue_digits` を追加。
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`111 passed`
+
+### [OPEN] HX90 実機確認と PR #8 のマージ
+
+- 確認済みの範囲：PR #8 の再レビュー指摘反映および自動テスト 111 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8r3x
+
+- 日時：2026-12-17 15:23 +09:00
+- 担当：メンテナー（人：PR #8 3回目レビュー通知・修正指示）、Gemini 4 Neon / Antigravity CLI（指摘対応・テスト追加・PR更新）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) Gemini 3回目レビュー指摘2件の反映
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`263b29c`）
+- 前提・参照：[20261217-pr8r2x](devlog-0001.md#20261217-pr8r2x)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の Gemini Code Assist 3回目レビュー（Medium 2件）を精査して2件とも反映・テストし、`pytest` 113件・`ruff`・`mypy` 全通過を確認して `feat/slack-adapter` へプッシュ。次は HX90 実機確認へ進む。
+
+### [FACT] Gemini 3回目レビュー指摘の反映内容と検証結果
+
+- 修正内容（[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)）：
+  - `SlackAdapterService` で共有 `httpx.Client`（`trust_env=False`・`timeout=15.0`）を保持・再利用し、`search_tickets(..., client=...)` へ渡してリクエスト毎の TCP 接続生成を回避。`close()` と `main()` の `try/finally` クローズ、`create_bolt_app(..., service=...)` を追加。
+  - `_UserRateLimiter` に `cleanup_interval_seconds=60.0` と `_last_cleanup` を追加し、バケット数 1,024 超過時の期限切れ掃除を一定間隔に制限。
+- テスト・検証結果（最終コード編集後に実施）：
+  - [tests/test_slack_adapter.py](../../tests/test_slack_adapter.py) に `test_slack_adapter_service_reuses_http_client_and_closes` および `test_user_rate_limiter_throttles_cleanup` を追加。
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`113 passed`
+
+### [OPEN] HX90 実機確認と PR #8 のマージ
+
+- 確認済みの範囲：PR #8 の3回目レビュー指摘反映および自動テスト 113 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8r4x
+
+- 日時：2026-12-17 15:35 +09:00
+- 担当：メンテナー（人：PR #8 4回目レビュー通知・修正指示）、Gemini 4 Neon / Antigravity CLI（指摘対応・テスト追加・PR更新）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) Gemini 4回目レビュー指摘2件の反映
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`fbf13e3`）
+- 前提・参照：[20261217-pr8r3x](devlog-0001.md#20261217-pr8r3x)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の Gemini Code Assist 4回目レビュー（Security-High 1件、Medium 1件）を精査して2件とも反映・テストし、`pytest` 114件・`ruff`・`mypy` 全通過を確認して `feat/slack-adapter` へプッシュ。次は HX90 実機確認へ進む。
+
+### [FACT] Gemini 4回目レビュー指摘の反映内容と検証結果
+
+- 修正内容：
+  - [src/redmine_rag/slack_masking.py](../../src/redmine_rag/slack_masking.py)：`_SECRET_RE` を拡張し、`"..."` や `'...'` で囲まれた機密値（例: `password="secret"`、`api_key='abc'`）も `[REDACTED]` へ置換するよう修正。
+  - [src/redmine_rag/slack_blocks.py](../../src/redmine_rag/slack_blocks.py)：`MAX_TITLE_DISPLAY_LENGTH = 200` を定義し、`build_search_response` でマスク済みタイトルを先に 200 文字へ切り詰めてから Slack リンク `<URL|LABEL>` を構築するよう修正（長大タイトルによるリンク構文破損の防止）。
+- テスト・検証結果（最終コード編集後に実施）：
+  - [tests/test_slack_masking.py](../../tests/test_slack_masking.py) に引用符付きシークレットのマスク検証を追加。
+  - [tests/test_slack_blocks.py](../../tests/test_slack_blocks.py) に `test_build_search_response_truncates_long_title_without_breaking_link` を追加。
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`114 passed`
+
+### [OPEN] HX90 実機確認と PR #8 のマージ
+
+- 確認済みの範囲：PR #8 の4回目レビュー指摘反映および自動テスト 114 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8mrg
+
+- 日時：2026-12-17 15:55 +09:00
+- 担当：メンテナー（人：PR #8 マージ承認）、Gemini 4 Neon / Antigravity CLI（マージ記録・PR #8 マージ実施）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)（Slack Socket Mode アダプタ）の `main` マージ
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`6815c69`）
+- 前提・参照：[20261217-pr8r4x](devlog-0001.md#20261217-pr8r4x)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の 5 回目レビュー内容を確認のうえ、メンテナー承認により `main` へマージする。残作業は HX90 への最新 `main` 展開・実機確認・WinSW 2つ目サービス常駐および社内運用ルール最終確認・社内試用案内。
+
+### [FACT] マージ前最終レビュー評価と検証状況
+
+- Gemini Code Assist 5 回目レビュー（`6815c69` 対象）：`actions` ブロック要素上限 5 個の指摘は現行 Slack Block Kit 仕様（最大 25 個）と絞り込み時（1 カテゴリのみ表示）の前提から実害なし。他 3 件（`_last_cleanup` の初期値、`None` 時の文字列フォールバック）も軽微・防御的内容であり、現状のままマージ可と判断した。
+- コード変更は行っていないためテストは再実行していない（直前の `6815c69` にて `pytest` 114 passed・`ruff`・`mypy` 全通過を確認済み）。
+
+### [DECISION] PR #8 をマージする
+
+- 承認者と根拠：メンテナー。本セッションでの「マージしてOK」という指示による。
+- 適用範囲と反映先：本コミットを含めて [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)（`feat/slack-adapter`）を `main` へマージする。
+
+### [OPEN] HX90 実機確認と運用開始準備
+
+- 次の作業と担当：
+  1. メンテナー：HX90 へ最新 `main` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。

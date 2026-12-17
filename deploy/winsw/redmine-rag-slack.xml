@@ -1,0 +1,24 @@
+<service>
+  <id>redmine-rag-slack</id>
+  <name>Redmine RAG Slack Adapter</name>
+  <description>Slack Socket Mode adapter for Redmine RAG search API</description>
+  <executable>%BASE%\.venv\Scripts\redmine-rag-slack.exe</executable>
+  <workingdirectory>%BASE%</workingdirectory>
+
+  <env name="PORT" value="8000" />
+  <env name="SLACK_DB_PATH" value="%BASE%\data\redmine_rag_slack.db" />
+  <env name="SLACK_RATE_LIMIT_REQUESTS" value="20" />
+  <env name="SLACK_RATE_LIMIT_WINDOW_SECONDS" value="60" />
+  <!-- Copy to redmine-rag-slack-service.xml (.gitignore) and set real values before installing -->
+  <env name="SLACK_BOT_TOKEN" value="xoxb-your-slack-bot-token" />
+  <env name="SLACK_APP_TOKEN" value="xapp-your-slack-app-token" />
+  <env name="SLACK_ALLOWED_CHANNEL_IDS" value="C0123456789" />
+
+  <logpath>%BASE%\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+
+  <onfailure action="restart" delay="10 sec" />
+</service>

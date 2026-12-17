@@ -189,7 +189,9 @@ def create_app(
     @application.post("/search", response_model=SearchResponse)
     def search_issues(payload: SearchRequest, request: Request) -> SearchResponse:
         client_host = request.client.host if request.client is not None else "unknown"
-        if not _get_rate_limiter(request).allow(client_host):
+        if client_host not in LOCAL_ALLOWED_HOSTS and not _get_rate_limiter(request).allow(
+            client_host
+        ):
             raise HTTPException(
                 status_code=429,
                 detail="Too Many Requests: search rate limit exceeded",
