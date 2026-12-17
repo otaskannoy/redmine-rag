@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-17
-- 自分のログの反映済み位置：[20261217-hx90svc（HX90のWinSWサービス化・ブラウザ確認・Issue #1クローズ）](devlog-0001.md#20261217-hx90svc)
+- 自分のログの反映済み位置：[20261217-slkrev（Slackアダプタ設計メモの技術レビューと反映）](devlog-0001.md#20261217-slkrev)
 
 ## 進行中の作業
 
@@ -13,5 +13,6 @@
 - 社内フィードバック募集キット [docs/feedback-kit.md](../feedback-kit.md)（`711201f`）を追加済み。案内文の送付と事例収集（30〜50件、Recall@5・失敗分類A〜F）は配備後に実施する。[セッション記録](devlog-0001.md#20261216-b94vzb)
 - ドキュメントと実装の差異を点検し、見つかった6件（design.md の未実装の reload 方式の記述、API 仕様の不足、同期コマンドのヘルプ文言、`MAX_TEXT_LENGTH` と問い合わせ上限の関係、`HF_HOME` の記載漏れ、README 冒頭の説明）を修正した。あわせて不要になった `get_latest_updated_on` を削除した。[PR #7](https://github.com/otaskannoy/redmine-rag/pull/7) で2回のレビュー（いずれもマージ可、軽微指摘はすべて反映）を経て `main` へマージした。[セッション記録](devlog-0001.md#20261216-hjtoui)・[レビュー対応](devlog-0001.md#20261216-txneu6)・[マージ](devlog-0001.md#20261216-4hrcjy)
 - [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) は、HX90 実機キャッシュの `revision`（`18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`）確認後に `3729e98` にて `RuriEncoder` の `revision` 固定と `HF_HUB_OFFLINE=1` 手順書追記を `main` へ反映し、クローズ完了済み（`pytest` 92 passed・`ruff`・`mypy` 全通過）。[セッション記録](devlog-0001.md#20261217-revpin)
-- HX90 実機にて `3729e98` 反映、`HF_HUB_OFFLINE=1` ＋ `revision` 固定起動、PR #4 のブラウザ確認（1〜4 すべて OK）、日次タスク（`Redmine RAG Daily Sync`：`LastTaskResult=0`）、および WinSW v2.15.0 による検索サーバーの Windows サービス登録・起動（`/health` `status=ok, issues=11020`）まで完了。あわせて `20261216-hxbat5`・`20261216-psenv3` の担当欄訂正（`[CORRECTION]`）を記録済み。[セッション記録](devlog-0001.md#20261217-hx90svc)
-- 残作業（メンテナー担当）：WinSW サービス稼働下での `Redmine RAG Daily Sync` タスク連携の念押し確認（`LastTaskResult=0`）、社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）、および Slack アダプタ実装（[docs/slack-adapter-design.md](../slack-adapter-design.md)）の着手判断。
+- HX90 実機にて `3729e98` 反映、`HF_HUB_OFFLINE=1` ＋ `revision` 固定起動、PR #4 のブラウザ確認（1〜4 すべて OK）、日次タスク（`Redmine RAG Daily Sync`：`LastTaskResult=0`）、WinSW v2.15.0 サービス登録・起動（`/health` `status=ok, issues=11020`、`StartType=Automatic`）、および WinSW サービス稼働下での日次タスク連携（`LastTaskResult=0`）まですべて完了。あわせて `20261216-hxbat5`・`20261216-psenv3` の担当欄訂正（`[CORRECTION]`）を記録済み。[セッション記録](devlog-0001.md#20261217-hx90svc)
+- [docs/slack-adapter-design.md](../slack-adapter-design.md) へ実装前の技術レビュー指摘（SQLite 主キー `NULL` 排除、一意な `action_id`、ephemeral 差し替え `response_url`、ボタン `value` 上限回避、`trigger_id` 即時処理、`trust_env=False`、ステップ 0 の Socket Mode 疎通確認等）を反映済み（未コミット）。[セッション記録](devlog-0001.md#20261217-slkrev)
+- 残作業（メンテナー担当）：上記 `docs/slack-adapter-design.md` 更新のコミット、社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）、および Slack アダプタの未決定事項（社内許可、`user_id` ハッシュ化有無、保持期間、依存方針）の決定と着手判断。

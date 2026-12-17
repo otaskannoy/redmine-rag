@@ -1175,3 +1175,32 @@
   1. メンテナー：WinSW サービス稼働下での `Redmine RAG Daily Sync` タスク連携を念押し確認する（`Start-ScheduledTask` 後に `LastTaskResult=0` となること）。
   2. メンテナー：社内試用の案内送付およびフィードバック・事例収集を実施する（[docs/feedback-kit.md](../feedback-kit.md)）。
   3. メンテナー／AI：Slack アダプタ実装（[docs/slack-adapter-design.md](../slack-adapter-design.md)）の着手判断を行う。
+
+## 20261217-slkrev
+
+- 日時：2026-12-17 11:38 +09:00
+- 担当：メンテナー（人：設計レビュー依頼・反映指示、WinSW連携・サービス起動種別確認）、Gemini 4 Neon / Antigravity CLI（Slackアダプタ設計メモのレビュー・反映）
+- テーマ：Slack アダプタ設計メモ（`docs/slack-adapter-design.md`）の技術レビューと設計反映
+- 課題：slack-adapter-design-review
+- 確認した統合先のコミット：f18378b（`origin/main`）
+- 前提・参照：[docs/slack-adapter-design.md](../slack-adapter-design.md)、[20261217-hx90svc](devlog-0001.md#20261217-hx90svc)
+- 引継ぎ：[docs/slack-adapter-design.md](../slack-adapter-design.md) へ実装前に解消すべき技術仕様の落とし穴（SQLite 主キーの `NULL` 排除、一意な `action_id`・75文字制限・ephemeral 差し替え `response_url`・`value` 2000文字上限、`trigger_id` 即時処理、`trust_env=False`、UTM Socket Mode 疎通ステップ追加等）を反映済み（未コミット）。未決定事項（`user_id` ハッシュ化、保持期間、社内許可等）はメンテナー判断待ちとして維持。併せて HX90 での WinSW サービス稼働下のタスク連携（`LastTaskResult=0`）と `Running / Automatic` も確認済み。
+
+### [FACT] レビュー指摘の反映内容および HX90 念押し確認結果
+
+- [docs/slack-adapter-design.md](../slack-adapter-design.md) への反映内容：
+  - 構成：ローカル `/search` 呼び出しの `httpx` `trust_env=False` 指定、2つ目 WinSW 配置物の `.gitignore` 追加、`slack-bolt` 依存配置の確認点を追記。
+  - 問い合わせ受け方・Block Kit：ephemeral 差し替えへの `response_url`（`respond(replace_original=True, ...)`）使用、ボタン `value` の 2,000 文字上限回避（`search_id` + `category` のみ保持し `searches` から `query` 復元）、絞り込み再検索時の新 `search_id` 発行、同一メッセージ内 `action_id` 一意化（`feedback_helpful:<issue_id>` / `filter_category:<index>`）、ボタンラベル 75 文字制限、mrkdwn エスケープ順（`&` → `<` → `>` と `|` 置換）を追記。
+  - フィードバック・SQLite：`trigger_id` の 3 秒失効対策（`ack()` 直後に即 `views_open`）、`searches.category` 列追加、`feedback` テーブルの `user_id TEXT NOT NULL`・`issue_id INTEGER NOT NULL DEFAULT 0` 化（`NULL` による重複挿入防止）を反映。
+  - 論点・実装計画：既存 `tests/test_api.py::test_search_rate_limiting` との整合注意、ステップ 0 として「UTM 配下 HX90 からの Slack Socket Mode 最小疎通確認」を追加。
+- HX90 念押し確認（メンテナー実施）：
+  - WinSW サービス稼働中に `Start-ScheduledTask -TaskName "Redmine RAG Daily Sync"` を実行し、`LastTaskResult=0` を確認。
+  - `Get-Service -Name "redmine-rag"` にて `Status=Running` / `StartType=Automatic`（再起動後自動起動）を確認。
+
+### [OPEN] Slack アダプタ未決定事項と実装着手判断
+
+- 確認済みの範囲：HX90 本番常駐構成の連携・自動起動確認完了、および Slack アダプタ設計メモの技術レビュー反映完了。
+- 次の作業と担当：
+  1. メンテナー：[docs/slack-adapter-design.md](../slack-adapter-design.md) の変更を確認・コミットする。
+  2. メンテナー：Slack アダプタの未決定事項（チケット内容の Slack 送信社内許可、`user_id` 生/ハッシュ化、検索・フィードバック保持期間、`slack-bolt` 依存方針）を確認・決定し、ステップ 0（UTM 配下 Socket Mode 疎通確認）から着手を判断する。
+  3. メンテナー：社内試用の案内送付と事例収集を実施する（[docs/feedback-kit.md](../feedback-kit.md)）。
