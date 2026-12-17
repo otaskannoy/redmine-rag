@@ -218,6 +218,11 @@ def test_search_rate_limiting(tmp_path: Path) -> None:
         third = client.post("/search", json={"query": "VPN"})
         assert third.status_code == 429
 
+    for local_host in ("127.0.0.1", "::1"):
+        with TestClient(limited_app, client=(local_host, 50000)) as local_client:
+            for _ in range(5):
+                assert local_client.post("/search", json={"query": "VPN"}).status_code == 200
+
     unlimited_app = create_app(
         AppConfig(db_path=db_path, search_rate_limit_requests=0),
         encoder=encoder,

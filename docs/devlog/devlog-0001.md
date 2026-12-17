@@ -1236,3 +1236,43 @@
   1. メンテナー：本設計メモの更新を確認・コミットする。
   2. メンテナー：Slack 送信の社内許可、Free プランのインテグレーション枠・グローバル ML オプトアウト状況、および監査ログ・検索ログの保持期間を確認・決定する。
   3. メンテナー／AI：着工時（ステップ 0）に HX90 から Slack Socket Mode の最小疎通確認を行う。
+
+## 20261217-slkimp
+
+- 日時：2026-12-17 13:15 +09:00
+- 担当：メンテナー（人：Slackアプリ作成・トークン発行・HX90ステップ0疎通確認・optional依存方針決定）、Gemini 4 Neon / Antigravity CLI（Slackアダプタ実装・テスト・配備テンプレート作成）
+- テーマ：Slack Socket Mode アダプタの実装（ステップ 1〜4、`--extra slack` 構成）
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）
+- 前提・参照：[docs/slack-adapter-design.md](../slack-adapter-design.md)、[20261217-slksec](devlog-0001.md#20261217-slksec)
+- 引継ぎ：HX90 でのステップ 0（UTM 配下からの Socket Mode 最小疎通確認）成功に続き、optional dependency（`uv sync --extra slack`）構成で Slack アダプタ一式（マスキング・監査/フィードバック SQLite・Block Kit・Socket Mode ハンドラ・マニフェスト・WinSW テンプレート・テスト 16 件）を実装し、`pytest` 108 件・`ruff`・`mypy`（30 ファイル）全通過を確認済み（未コミット）。
+
+### [DECISION] Slack 依存の optional dependency 化
+
+- 承認者と根拠：メンテナー（2026-12-17 対話にて「Slack なし構成をきれいに分離したい → optional dependency（`--extra slack`）」を選択）
+- 適用範囲と反映先：
+  - `slack-bolt` を [pyproject.toml](../../pyproject.toml) の `[project.optional-dependencies] slack` へ配置し、`uv sync --extra slack` で導入する（[README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、[docs/slack-adapter-design.md](../slack-adapter-design.md) に反映）。
+
+### [FACT] ステップ 0 疎通確認およびステップ 1〜4 実装・検証結果
+
+- ステップ 0（HX90 実機・メンテナー実施）：
+  - 専用プライベートチャンネル作成、マニフェストによる Slack アプリ作成、`connections:write` 付き App-Level Token・Bot Token 発行後、HX90 から `uv run --with slack-bolt` で Socket Mode 起動（`Bolt app is running!`）し、専用チャンネルで `/redmine テスト` の ephemeral 応答成功を確認（2026-12-17）。
+- 実装・更新ファイル：
+  - パッケージ・設定：[pyproject.toml](../../pyproject.toml)（`slack` extra・`redmine-rag-slack`・`redmine-rag-slack-stats`）、[uv.lock](../../uv.lock)、[.gitignore](../../.gitignore)、[.env.example](../../.env.example)
+  - 既存 API：[src/redmine_rag/api.py](../../src/redmine_rag/api.py)（`POST /search` の IP レート制限から `LOCAL_ALLOWED_HOSTS` を除外）
+  - Slack アダプタ：[src/redmine_rag/slack_masking.py](../../src/redmine_rag/slack_masking.py)（メール・電話・IP・認証情報・敬称付き個人名マスク、取引先会社名非マスク、mrkdwn エスケープ、JST 変換）、[src/redmine_rag/slack_store.py](../../src/redmine_rag/slack_store.py)（監査ログ・フィードバック別 SQLite・統計 CLI）、[src/redmine_rag/slack_blocks.py](../../src/redmine_rag/slack_blocks.py)（最小送信 Block Kit・一意 `action_id`・75文字切り詰め・モーダル）、[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)（`SLACK_ALLOWED_CHANNEL_IDS` fail-closed 制御・`trust_env=False`・ユーザー単位レート制限・Bolt ハンドラ）
+  - 配備・ドキュメント：[deploy/slack/manifest.yaml](../../deploy/slack/manifest.yaml)、[deploy/winsw/redmine-rag-slack.xml](../../deploy/winsw/redmine-rag-slack.xml)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、[README.md](../../README.md)、[docs/slack-adapter-design.md](../slack-adapter-design.md)
+  - テスト：[tests/test_api.py](../../tests/test_api.py)、[tests/test_slack_masking.py](../../tests/test_slack_masking.py)、[tests/test_slack_store.py](../../tests/test_slack_store.py)、[tests/test_slack_blocks.py](../../tests/test_slack_blocks.py)、[tests/test_slack_adapter.py](../../tests/test_slack_adapter.py)
+- 実行済み検証（最終コード編集後に実施）：
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`108 passed`
+
+### [OPEN] コミット・HX90 実機反映・運用確認
+
+- 確認済みの範囲：ステップ 0 実機 Socket Mode 疎通およびステップ 1〜4 の実装・モックベース単体テスト 108 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：変更内容を確認・コミット・`push` する。
+  2. メンテナー：HX90 へ最新版を反映し、`uv sync --extra slack` 後にテストチャンネルで `/redmine` 実検索・カテゴリ絞り込み・ボタン/モーダル・`redmine-rag-slack-stats`・WinSW 2つ目サービス常駐を確認する。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。

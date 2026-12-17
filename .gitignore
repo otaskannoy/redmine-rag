@@ -37,6 +37,8 @@ logs/
 # WinSW deployment binaries, local service config, and Hugging Face cache
 redmine-rag-service.exe
 redmine-rag-service.xml
+redmine-rag-slack-service.exe
+redmine-rag-slack-service.xml
 cache/
 
 # OS & editor files

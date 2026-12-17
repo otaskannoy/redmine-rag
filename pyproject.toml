@@ -17,11 +17,18 @@ dependencies = [
     "uvicorn>=0.34.0",
 ]
 
+[project.optional-dependencies]
+slack = [
+    "slack-bolt>=1.21.0",
+]
+
 [project.scripts]
 redmine-rag-bench = "redmine_rag.benchmark:main"
 redmine-rag-seed = "redmine_rag.seed:main"
 redmine-rag-server = "redmine_rag.api:main"
 redmine-rag-sync = "redmine_rag.sync:main"
+redmine-rag-slack = "redmine_rag.slack_adapter:main"
+redmine-rag-slack-stats = "redmine_rag.slack_store:main"
 
 [dependency-groups]
 dev = [

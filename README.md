@@ -67,6 +67,14 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
 - 整合性チェックのみ（削除・非公開化・権限変更分の除外）: `uv run redmine-rag-sync --mode prune`
 - CPU推論ベンチマーク: `uv run redmine-rag-bench`
 - Windows 11 でのサービス常駐（WinSW）およびタスクスケジューラ設定は [deploy/winsw/README.md](deploy/winsw/README.md) を参照してください
+- **Slack 連携（任意）**:
+  - Slack を使わない環境を分離するため、`slack-bolt` は optional dependency（`slack`）としています。Slack アダプタを使う環境では更新時も必ず `--extra slack` を付けて同期してください：
+    ```powershell
+    uv sync --extra slack
+    uv run --extra slack redmine-rag-slack
+    ```
+  - アプリ作成時は [deploy/slack/manifest.yaml](deploy/slack/manifest.yaml) を使用し、WinSW サービス化・環境変数（`SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` / `SLACK_ALLOWED_CHANNEL_IDS`）は [deploy/winsw/README.md](deploy/winsw/README.md) を参照してください。
+  - 監査ログ・フィードバック集計: `uv run --extra slack redmine-rag-slack-stats`
 
 ### Redmine APIキーの取得手順
 
