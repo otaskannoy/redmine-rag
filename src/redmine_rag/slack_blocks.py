@@ -136,7 +136,7 @@ def build_search_response(
         ]
         return fallback, blocks
 
-    header_text = f"*類似チケット上位{len(hits)}件*（問い合わせ: {preview_query}{cat_note}）"
+    header_text = f"*類似チケット上位{len(hits)}件* （問い合わせ: {preview_query}{cat_note}）"
     fallback = f"類似チケット上位{len(hits)}件（問い合わせ: {preview_query}）"
     blocks = [
         {

@@ -57,6 +57,7 @@ def test_build_search_response_enforces_minimal_disclosure_and_unique_action_ids
 
     fallback, blocks = build_search_response("search-uuid-1", "VPN 接続できない", hits)
     assert "類似チケット上位2件" in fallback
+    assert blocks[0]["text"]["text"].startswith("*類似チケット上位2件* （問い合わせ:")
     assert len(blocks) <= 50
 
     serialized = json.dumps(blocks, ensure_ascii=False)
