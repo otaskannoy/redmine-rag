@@ -1204,3 +1204,35 @@
   1. メンテナー：[docs/slack-adapter-design.md](../slack-adapter-design.md) の変更を確認・コミットする。
   2. メンテナー：Slack アダプタの未決定事項（チケット内容の Slack 送信社内許可、`user_id` 生/ハッシュ化、検索・フィードバック保持期間、`slack-bolt` 依存方針）を確認・決定し、ステップ 0（UTM 配下 Socket Mode 疎通確認）から着手を判断する。
   3. メンテナー：社内試用の案内送付と事例収集を実施する（[docs/feedback-kit.md](../feedback-kit.md)）。
+
+## 20261217-slksec
+
+- 日時：2026-12-17 12:27 +09:00
+- 担当：メンテナー（人：Slackセキュリティ最小化方針・チャンネルIDホワイトリスト採用決定）、Gemini 4 Neon / Antigravity CLI（設計メモ反映・開発ログ記録）
+- テーマ：Slack アダプタのセキュリティ最小化方針（Free プラン前提・最小送信・チャンネルIDホワイトリスト）の決定と反映
+- 課題：slack-adapter-security-policy
+- 確認した統合先のコミット：e47f291（ローカル `main`）
+- 前提・参照：[docs/slack-adapter-design.md](../slack-adapter-design.md)、[20261217-slkrev](devlog-0001.md#20261217-slkrev)
+- 引継ぎ：Slack Free プラン前提でのセキュリティ最小化方針（最小送信・タイトル個人情報自動マスク・取引先会社名はマスク対象外・カテゴリ絞り込みボタン維持・`SLACK_ALLOWED_CHANNEL_IDS` 専用チャンネル限定・ローカル監査ログ生 `user_id` 記録）を決定し、[docs/slack-adapter-design.md](../slack-adapter-design.md) へ反映済み（未コミット）。
+
+### [DECISION] Slack アダプタのセキュリティ最小化・権限制御仕様
+
+- 承認者と根拠：メンテナー（2026-12-17 対話にて承認・選択）
+- 適用範囲と反映先（[docs/slack-adapter-design.md](../slack-adapter-design.md)）：
+  - **Slack プラン前提**：Free プラン（監査ログなし・履歴 90 日・インテグレーション上限 10 個、グローバル ML データ利用オプトアウト確認）とする。
+  - **返却データ（最小送信）**：Slack へ返す情報は「チケット番号・タイトル（自動マスク済み）・社内 Redmine URL・カテゴリ・類似度・更新日時」のみとし、「現象・原因・対応」および本文は Slack へ送信せず社内 Redmine 側で閲覧する。
+  - **タイトルの自動マスキング**：メールアドレス・電話番号・IP アドレス・パスワード/トークン風・敬称付き個人名を `[MASKED]` 等へ置換し、取引先会社名は表示可としてマスク対象外にする。カテゴリ絞り込みボタン方式は維持する。
+  - **権限制御（パターン A）**：`SLACK_ALLOWED_CHANNEL_IDS` による専用プライベートチャンネル限定（未設定・空時は fail-closed で全員拒否）を採用。Slack アダプタ側にのみ適用し、既存 Web UI には影響しない。
+  - **ローカル監査ログ**：Free プランの監査ログ欠如を補うため、別 SQLite の `searches` テーブルに `user_id`（生 ID）・`allowed`（許可/拒否）を含めて記録する（`user_id` 生/ハッシュ化の未決定事項を解消）。
+
+### [FACT] 設計メモ更新内容
+
+- [docs/slack-adapter-design.md](../slack-adapter-design.md) に上記決定事項、Block Kit サンプル更新（カスタムフィールド行削除）、`searches.allowed` 列追加、および実装ステップ 1〜3 へのホワイトリスト制御・マスキング・監査ログ追記を反映。
+
+### [OPEN] 社内許可・保持期間・Socket Mode 疎通確認
+
+- 確認済みの範囲：Slack アダプタのセキュリティ方針・データ最小化・権限制御・監査ログ仕様を設計メモへ反映完了。
+- 次の作業と担当：
+  1. メンテナー：本設計メモの更新を確認・コミットする。
+  2. メンテナー：Slack 送信の社内許可、Free プランのインテグレーション枠・グローバル ML オプトアウト状況、および監査ログ・検索ログの保持期間を確認・決定する。
+  3. メンテナー／AI：着工時（ステップ 0）に HX90 から Slack Socket Mode の最小疎通確認を行う。
