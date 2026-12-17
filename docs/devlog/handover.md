@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-17
-- 自分のログの反映済み位置：[20261217-slkcmb（Slack カテゴリコンボボックス化）](devlog-0001.md#20261217-slkcmb)
+- 自分のログの反映済み位置：[20261217-slksvc（HX90 Slackコンボボックス実機確認・WinSW常駐化）](devlog-0001.md#20261217-slksvc)
 
 ## 進行中の作業
 
@@ -15,4 +15,5 @@
 - [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) は、HX90 実機キャッシュの `revision`（`18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`）確認後に `3729e98` にて `RuriEncoder` の `revision` 固定と `HF_HUB_OFFLINE=1` 手順書追記を `main` へ反映し、クローズ完了済み（`pytest` 92 passed・`ruff`・`mypy` 全通過）。[セッション記録](devlog-0001.md#20261217-revpin)
 - HX90 実機にて `3729e98` 反映、`HF_HUB_OFFLINE=1` ＋ `revision` 固定起動、PR #4 のブラウザ確認（1〜4 すべて OK）、日次タスク（`Redmine RAG Daily Sync`：`LastTaskResult=0`）、WinSW v2.15.0 サービス登録・起動（`/health` `status=ok, issues=11020`、`StartType=Automatic`）、および WinSW サービス稼働下での日次タスク連携（`LastTaskResult=0`）まですべて完了。あわせて `20261216-hxbat5`・`20261216-psenv3` の担当欄訂正（`[CORRECTION]`）を記録済み。[セッション記録](devlog-0001.md#20261217-hx90svc)
 - [docs/slack-adapter-design.md](../slack-adapter-design.md) に基づき、Slack Socket Mode アダプタ一式（`--extra slack` 構成、Muse・Gemini Code Assist のレビュー指摘反映）を [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) にて `main` へマージ済み。さらに HX90 初回実機確認のフィードバックを受け、カテゴリ絞り込みをボタン群から `external_select`＋`GET /categories` の入力補完つきコンボボックス（案 A）へ差し替え、`pytest` 114 passed・`ruff`・`mypy` 全通過を確認済み。[セッション記録](devlog-0001.md#20261217-slkcmb)
-- 残作業（メンテナー担当）：HX90 への最新 `main` 反映・コンボボックス実機確認・モーダル確認・WinSW 2つ目サービス常駐確認、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。
+- HX90 実機にてコンボボックス版 Slack アダプタ（`d280f54`）の実機確認を完了し、WinSW 2 つ目サービス `redmine-rag-slack`（`Redmine RAG Slack Adapter`）の登録・起動（`Status=Running` / `StartType=Automatic`）まで完了。[セッション記録](devlog-0001.md#20261217-slksvc)
+- 残作業（メンテナー担当）：WinSW 常駐状態での `/redmine` 疎通確認、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。

@@ -1461,3 +1461,28 @@
 - 次の作業と担当：
   1. メンテナー：HX90 へ最新版を反映し、コンボボックスによるカテゴリ絞り込み・「絞り込み解除」・「欲しいチケットがなかった」モーダル、および WinSW 2 つ目サービス（`redmine-rag-slack-service`）の常駐を確認する。
   2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-slksvc
+
+- 日時：2026-12-17 17:37 +09:00
+- 担当：メンテナー（人：HX90コンボボックス実機確認・WinSW 2つ目サービス登録・起動確認）、Gemini 4 Neon / Antigravity CLI（配備支援・開発ログ記録）
+- テーマ：HX90 での Slack コンボボックス実機確認および WinSW 2 つ目サービス常駐化
+- 課題：slack-adapter-winsw-deployment
+- 確認した統合先のコミット：d280f54（`origin/main`）
+- 前提・参照：[20261217-slkcmb](devlog-0001.md#20261217-slkcmb)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+- 引継ぎ：HX90 実機にてコンボボックス版 Slack アダプタ（`d280f54`）の動作確認、および WinSW 2 つ目サービス `redmine-rag-slack`（`Running / Automatic`）の登録・起動まで完了。残る確認は常駐サービス下での `/redmine` 最終疎通、社内運用ルール最終確認、および社内試用・事例収集。
+
+### [FACT] HX90 実機確認および WinSW 2 つ目サービス登録結果
+
+- コンボボックス版実機確認（メンテナー実施）：`d280f54` を HX90 へ反映し、Slack 上で `external_select` コンボボックス等の動作を確認（「確認できた」と報告）。
+- WinSW 2 つ目サービス登録・起動（HX90・管理者 PowerShell・メンテナー実施）：
+  - `.\redmine-rag-slack-service.exe install`：`Service 'Redmine RAG Slack Adapter (redmine-rag-slack)' was installed successfully.`
+  - `.\redmine-rag-slack-service.exe start` / `status`：`Started`
+  - `Get-Service -Name "redmine-rag-slack"`：`Status=Running`、`StartType=Automatic`（2026-12-17 17:35 +09:00）。
+- コード変更は行っていないためテストは再実行していない（直前の `d280f54` にて `pytest` 114 passed・`ruff`・`mypy` 全通過を確認済み）。
+
+### [OPEN] サービス常駐下での疎通確認・社内運用ルール確認・社内試用
+
+- 次の作業と担当：
+  1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（および再起動後の自動復帰）を念押し確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
