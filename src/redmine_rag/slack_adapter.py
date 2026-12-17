@@ -14,18 +14,20 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from redmine_rag.api import MAX_QUERY_LENGTH
 from redmine_rag.slack_blocks import (
     ACTION_CATEGORY_CLEAR,
-    ACTION_CATEGORY_PREFIX,
+    ACTION_CATEGORY_SELECT,
     ACTION_HELPFUL_PREFIX,
     ACTION_MISSING,
+    BLOCK_CATEGORY_SELECT_PREFIX,
     MODAL_MISSING_CALLBACK_ID,
     SlackSearchHit,
+    build_category_options,
     build_missing_modal,
     build_search_response,
 )
@@ -166,7 +168,7 @@ class _UserRateLimiter:
         self._max_requests = max_requests
         self._window_seconds = window_seconds
         self._cleanup_interval_seconds = cleanup_interval_seconds
-        self._last_cleanup: float = 0.0
+        self._last_cleanup: float = time.monotonic()
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
 
@@ -250,6 +252,41 @@ def search_tickets(
     return hits
 
 
+def fetch_categories(
+    categories_url: str,
+    *,
+    timeout: float = 5.0,
+    transport: httpx.BaseTransport | None = None,
+    client: httpx.Client | None = None,
+) -> list[str]:
+    """Call GET /categories on the local FastAPI server bypassing proxy env vars."""
+    try:
+        if client is not None:
+            response = client.get(categories_url, timeout=timeout)
+        else:
+            with httpx.Client(timeout=timeout, transport=transport, trust_env=False) as temp_client:
+                response = temp_client.get(categories_url)
+    except httpx.RequestError as exc:
+        raise SlackSearchError(
+            f"Failed to connect to categories API {categories_url}: {exc}"
+        ) from exc
+
+    if response.status_code != 200:
+        raise SlackSearchError(
+            f"Categories API {categories_url} returned HTTP {response.status_code}"
+        )
+
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise SlackSearchError(f"Invalid JSON from categories API {categories_url}") from exc
+
+    if not isinstance(body, dict) or not isinstance(body.get("categories"), list):
+        raise SlackSearchError("Unexpected payload from categories API")
+
+    return [str(cat).strip() for cat in body["categories"] if isinstance(cat, str) and cat.strip()]
+
+
 def _parse_action_value(raw_value: Any) -> dict[str, Any]:
     if not isinstance(raw_value, str) or not raw_value.strip():
         return {}
@@ -262,9 +299,11 @@ def _parse_action_value(raw_value: Any) -> dict[str, Any]:
 
 def _extract_user_and_channel(body: Mapping[str, Any]) -> tuple[str, str | None]:
     user_obj = body.get("user")
-    user_id = str(user_obj.get("id", "")).strip() if isinstance(user_obj, Mapping) else ""
+    user_id = str(user_obj.get("id") or "").strip() if isinstance(user_obj, Mapping) else ""
     channel_obj = body.get("channel")
-    channel_id = str(channel_obj.get("id", "")).strip() if isinstance(channel_obj, Mapping) else ""
+    channel_id = (
+        str(channel_obj.get("id") or "").strip() if isinstance(channel_obj, Mapping) else ""
+    )
     return user_id, (channel_id or None)
 
 
@@ -278,12 +317,36 @@ class SlackAdapterService:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._config = config
+        self._categories_url = urljoin(config.search_url, "/categories")
         self._client = httpx.Client(timeout=15.0, transport=transport, trust_env=False)
+        self._categories_lock = threading.Lock()
+        self._categories_cache: list[str] = []
+        self._categories_cached_at: float = 0.0
+        self._categories_ttl_seconds: float = 60.0
         self._rate_limiter = _UserRateLimiter(
             config.rate_limit_requests,
             float(config.rate_limit_window_seconds),
         )
         init_slack_db(config.db_path)
+
+    def _get_categories(self) -> list[str]:
+        now = time.monotonic()
+        with self._categories_lock:
+            if (
+                self._categories_cache
+                and now - self._categories_cached_at < self._categories_ttl_seconds
+            ):
+                return list(self._categories_cache)
+        try:
+            categories = fetch_categories(self._categories_url, client=self._client)
+        except SlackSearchError as exc:
+            logger.warning("Failed to fetch categories: %s", exc)
+            with self._categories_lock:
+                return list(self._categories_cache)
+        with self._categories_lock:
+            self._categories_cache = categories
+            self._categories_cached_at = time.monotonic()
+            return list(self._categories_cache)
 
     def close(self) -> None:
         """Close the shared HTTP client."""
@@ -309,9 +372,9 @@ class SlackAdapterService:
     ) -> None:
         """Handle /redmine slash command."""
         ack()
-        user_id = str(command.get("user_id", "")).strip()
-        channel_id = str(command.get("channel_id", "")).strip() or None
-        raw_query = str(command.get("text", "")).strip()
+        user_id = str(command.get("user_id") or "").strip()
+        channel_id = str(command.get("channel_id") or "").strip() or None
+        raw_query = str(command.get("text") or "").strip()
 
         if not self.is_channel_allowed(channel_id):
             with contextlib.closing(open_slack_connection(self._config.db_path)) as conn:
@@ -384,6 +447,20 @@ class SlackAdapterService:
         fallback, blocks = build_search_response(search_id, raw_query, hits)
         respond(response_type="ephemeral", text=fallback, blocks=blocks)
 
+    def handle_category_options(
+        self,
+        ack: Callable[..., Any],
+        payload: Mapping[str, Any],
+        body: Mapping[str, Any],
+    ) -> None:
+        """Supply typeahead category options for external_select combobox."""
+        _, channel_id = _extract_user_and_channel(body)
+        if not self.is_channel_allowed(channel_id):
+            ack(options=[])
+            return
+        keyword = str(payload.get("value") or "").strip()
+        ack(options=build_category_options(self._get_categories(), keyword))
+
     def handle_category_action(
         self,
         ack: Callable[[], None],
@@ -411,13 +488,20 @@ class SlackAdapterService:
             )
             return
 
-        payload = _parse_action_value(action.get("value"))
-        search_id = str(payload.get("s", "")).strip()
+        search_id = ""
         target_category: str | None = None
-        if action.get("action_id") != ACTION_CATEGORY_CLEAR:
-            raw_cat = payload.get("c")
-            if isinstance(raw_cat, str) and raw_cat.strip():
-                target_category = raw_cat.strip()
+        if action.get("action_id") == ACTION_CATEGORY_CLEAR:
+            payload = _parse_action_value(action.get("value"))
+            search_id = str(payload.get("s") or "").strip()
+        else:
+            block_id = str(action.get("block_id") or "")
+            if block_id.startswith(BLOCK_CATEGORY_SELECT_PREFIX):
+                search_id = block_id.removeprefix(BLOCK_CATEGORY_SELECT_PREFIX).strip()
+            selected = action.get("selected_option")
+            if isinstance(selected, Mapping):
+                raw_cat = selected.get("value")
+                if isinstance(raw_cat, str) and raw_cat.strip():
+                    target_category = raw_cat.strip()
 
         with contextlib.closing(open_slack_connection(self._config.db_path)) as conn:
             stored = get_search(conn, search_id) if search_id else None
@@ -624,8 +708,16 @@ def create_bolt_app(
     ) -> None:
         service.handle_command(ack, respond, command)
 
-    @app.action(re.compile(rf"^{re.escape(ACTION_CATEGORY_PREFIX)}"))
-    def _on_category_filter(
+    @app.options(ACTION_CATEGORY_SELECT)
+    def _on_category_options(
+        ack: Callable[..., Any],
+        payload: Mapping[str, Any],
+        body: Mapping[str, Any],
+    ) -> None:
+        service.handle_category_options(ack, payload, body)
+
+    @app.action(ACTION_CATEGORY_SELECT)
+    def _on_category_select(
         ack: Callable[[], None],
         respond: Callable[..., Any],
         body: Mapping[str, Any],

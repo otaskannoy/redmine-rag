@@ -6,14 +6,17 @@ import json
 
 from redmine_rag.slack_blocks import (
     ACTION_CATEGORY_CLEAR,
-    ACTION_CATEGORY_PREFIX,
+    ACTION_CATEGORY_SELECT,
     ACTION_HELPFUL_PREFIX,
     ACTION_MISSING,
+    BLOCK_CATEGORY_SELECT_PREFIX,
     MAX_BUTTON_LABEL_LENGTH,
-    MAX_CATEGORY_VALUE_LENGTH,
+    MAX_OPTION_VALUE_LENGTH,
+    MAX_SELECT_OPTIONS,
     MAX_TITLE_DISPLAY_LENGTH,
     MODAL_MISSING_CALLBACK_ID,
     SlackSearchHit,
+    build_category_options,
     build_missing_modal,
     build_search_response,
 )
@@ -74,16 +77,16 @@ def test_build_search_response_enforces_minimal_disclosure_and_unique_action_ids
     assert len(action_ids) == len(set(action_ids))
     assert f"{ACTION_HELPFUL_PREFIX}101" in action_ids
     assert f"{ACTION_HELPFUL_PREFIX}102" in action_ids
-    assert f"{ACTION_CATEGORY_PREFIX}0" in action_ids
-    assert f"{ACTION_CATEGORY_PREFIX}1" in action_ids
+    assert ACTION_CATEGORY_SELECT in action_ids
     assert ACTION_MISSING in action_ids
 
-    # Category button label must be <= 75 chars
-    for block in blocks:
-        if block.get("type") == "actions":
-            for elem in block["elements"]:
-                if str(elem.get("action_id", "")).startswith(ACTION_CATEGORY_PREFIX):
-                    assert len(elem["text"]["text"]) <= MAX_BUTTON_LABEL_LENGTH
+    cat_block = next(
+        b for b in blocks if str(b.get("block_id", "")).startswith(BLOCK_CATEGORY_SELECT_PREFIX)
+    )
+    assert cat_block["block_id"] == f"{BLOCK_CATEGORY_SELECT_PREFIX}search-uuid-1"
+    assert cat_block["elements"][0]["type"] == "external_select"
+    assert cat_block["elements"][0]["min_query_length"] == 0
+    assert "initial_option" not in cat_block["elements"][0]
 
 
 def test_build_search_response_active_category_and_empty_hits() -> None:
@@ -94,8 +97,16 @@ def test_build_search_response_active_category_and_empty_hits() -> None:
         active_category="株式会社アルファ",
     )
     action_ids = _collect_action_ids(empty_blocks)
+    assert ACTION_CATEGORY_SELECT in action_ids
     assert ACTION_CATEGORY_CLEAR in action_ids
     assert ACTION_MISSING in action_ids
+
+    cat_block = next(
+        b
+        for b in empty_blocks
+        if str(b.get("block_id", "")).startswith(BLOCK_CATEGORY_SELECT_PREFIX)
+    )
+    assert cat_block["elements"][0]["initial_option"]["value"] == "株式会社アルファ"
 
 
 def test_build_missing_modal_structure() -> None:
@@ -106,26 +117,29 @@ def test_build_missing_modal_structure() -> None:
     assert len(modal["blocks"]) == 2
 
 
-def test_build_search_response_truncates_extremely_long_category_value() -> None:
-    huge_category = "あ" * 2500
-    hits = [
-        SlackSearchHit(
-            issue_id=201,
-            title="長大カテゴリテスト",
-            url="https://redmine.example.com/issues/201",
-            score=0.9,
-            updated_on="2026-12-17T00:00:00Z",
-            category=huge_category,
-        )
-    ]
-    _, blocks = build_search_response("search-uuid-4", "テスト", hits)
-    for block in blocks:
-        if block.get("type") == "actions":
-            for elem in block["elements"]:
-                if str(elem.get("action_id", "")).startswith(ACTION_CATEGORY_PREFIX):
-                    assert len(elem["text"]["text"]) <= MAX_BUTTON_LABEL_LENGTH
-                    assert len(elem["value"]) <= 2000
-                    assert len(json.loads(elem["value"])["c"]) == MAX_CATEGORY_VALUE_LENGTH
+def test_build_category_options_filtering_sorting_and_caps() -> None:
+    categories = [
+        " ",
+        "共通システム",
+        "株式会社ベータ",
+        "ベータ関連サポート",
+        "株式会社ベータ",  # duplicate
+        "あ" * 300,
+    ] + [f"Cat-{i}" for i in range(120)]
+
+    all_opts = build_category_options(categories)
+    assert len(all_opts) == MAX_SELECT_OPTIONS
+    assert all_opts[0]["text"]["text"] == "共通システム"
+    long_opt = next(opt for opt in all_opts if opt["value"].startswith("あ"))
+    assert len(long_opt["text"]["text"]) == MAX_BUTTON_LABEL_LENGTH
+    assert len(long_opt["value"]) == MAX_OPTION_VALUE_LENGTH
+
+    # Prefix matches sort before substring-only matches (case-insensitive)
+    filtered = build_category_options(
+        ["〇〇株式会社アルファ", "Alpha-Support", "Sub-Alpha", "ALPHA-Core"],
+        "alpha",
+    )
+    assert [opt["value"] for opt in filtered] == ["Alpha-Support", "ALPHA-Core", "Sub-Alpha"]
 
 
 def test_build_search_response_truncates_long_title_without_breaking_link() -> None:
@@ -141,7 +155,11 @@ def test_build_search_response_truncates_long_title_without_breaking_link() -> N
         )
     ]
     _, blocks = build_search_response("search-uuid-5", "テスト", hits)
-    result_text = str(blocks[1]["text"]["text"])
+    result_text = next(
+        str(b["text"]["text"])
+        for b in blocks
+        if b.get("type") == "section" and "#202" in str(b.get("text", {}).get("text", ""))
+    )
     first_line, meta_line = result_text.split("\n", 1)
     assert first_line.startswith("*1. <https://redmine.example.com/issues/202|#202 ")
     assert first_line.endswith("…>*")

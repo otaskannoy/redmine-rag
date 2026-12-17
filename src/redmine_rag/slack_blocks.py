@@ -15,14 +15,15 @@ from redmine_rag.slack_masking import (
 )
 
 ACTION_HELPFUL_PREFIX = "feedback_helpful:"
-ACTION_CATEGORY_PREFIX = "filter_category:"
+ACTION_CATEGORY_SELECT = "filter_category_select"
+BLOCK_CATEGORY_SELECT_PREFIX = "category_select:"
 ACTION_CATEGORY_CLEAR = "filter_category_clear"
 ACTION_MISSING = "feedback_missing"
 MODAL_MISSING_CALLBACK_ID = "feedback_missing_modal"
 
 MAX_BUTTON_LABEL_LENGTH = 75
-MAX_CATEGORY_BUTTONS = 5
-MAX_CATEGORY_VALUE_LENGTH = 200
+MAX_OPTION_VALUE_LENGTH = 150
+MAX_SELECT_OPTIONS = 100
 MAX_TITLE_DISPLAY_LENGTH = 200
 
 
@@ -42,19 +43,57 @@ def _encode_value(payload: dict[str, Any]) -> str:
     return json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
 
 
-def _extract_unique_categories(hits: Sequence[SlackSearchHit]) -> list[str]:
+def _build_category_option(category: str) -> dict[str, Any]:
+    return {
+        "text": {"type": "plain_text", "text": truncate_text(category, MAX_BUTTON_LABEL_LENGTH)},
+        "value": category[:MAX_OPTION_VALUE_LENGTH],
+    }
+
+
+def build_category_options(categories: Sequence[str], keyword: str = "") -> list[dict[str, Any]]:
+    """Build up to MAX_SELECT_OPTIONS Slack external_select options matching keyword."""
     seen: set[str] = set()
-    categories: list[str] = []
-    for hit in hits:
-        if hit.category is None:
-            continue
-        cleaned = hit.category.strip()
+    unique: list[str] = []
+    for raw in categories:
+        cleaned = raw.strip()
         if cleaned and cleaned not in seen:
             seen.add(cleaned)
-            categories.append(cleaned)
-            if len(categories) >= MAX_CATEGORY_BUTTONS:
-                break
-    return categories
+            unique.append(cleaned)
+
+    kw = keyword.strip().casefold()
+    if kw:
+        matched = [cat for cat in unique if kw in cat.casefold()]
+        matched.sort(key=lambda cat: not cat.casefold().startswith(kw))
+    else:
+        matched = unique
+
+    return [_build_category_option(cat) for cat in matched[:MAX_SELECT_OPTIONS]]
+
+
+def _build_category_filter_block(search_id: str, active_category: str | None) -> dict[str, Any]:
+    select_element: dict[str, Any] = {
+        "type": "external_select",
+        "action_id": ACTION_CATEGORY_SELECT,
+        "placeholder": {"type": "plain_text", "text": "カテゴリで絞り込み（入力して検索）"},
+        "min_query_length": 0,
+    }
+    elements: list[dict[str, Any]] = [select_element]
+    cleaned_active = active_category.strip() if active_category else ""
+    if cleaned_active:
+        select_element["initial_option"] = _build_category_option(cleaned_active)
+        elements.append(
+            {
+                "type": "button",
+                "action_id": ACTION_CATEGORY_CLEAR,
+                "text": {"type": "plain_text", "text": "絞り込み解除"},
+                "value": _encode_value({"s": search_id}),
+            }
+        )
+    return {
+        "type": "actions",
+        "block_id": f"{BLOCK_CATEGORY_SELECT_PREFIX}{search_id}",
+        "elements": elements,
+    }
 
 
 def build_search_response(
@@ -63,11 +102,11 @@ def build_search_response(
     hits: Sequence[SlackSearchHit],
     *,
     active_category: str | None = None,
-    available_categories: Sequence[str] | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Build plain fallback text and Block Kit blocks for Slack ephemeral search results."""
     preview_query = escape_mrkdwn(truncate_text(" ".join(query.split()), 120))
-    cat_note = f" / カテゴリ絞り込み: `{escape_mrkdwn(active_category)}`" if active_category else ""
+    cleaned_active = active_category.strip() if active_category else ""
+    cat_note = f" / カテゴリ絞り込み: `{escape_mrkdwn(cleaned_active)}`" if cleaned_active else ""
 
     if not hits:
         fallback = f"類似チケットが見つかりませんでした（問い合わせ: {preview_query}）"
@@ -81,27 +120,20 @@ def build_search_response(
                         f"問い合わせ: {preview_query}{cat_note}"
                     ),
                 },
-            }
-        ]
-        footer_elements: list[dict[str, Any]] = []
-        if active_category:
-            footer_elements.append(
-                {
-                    "type": "button",
-                    "action_id": ACTION_CATEGORY_CLEAR,
-                    "text": {"type": "plain_text", "text": "絞り込み解除"},
-                    "value": _encode_value({"s": search_id}),
-                }
-            )
-        footer_elements.append(
+            },
+            _build_category_filter_block(search_id, active_category),
             {
-                "type": "button",
-                "action_id": ACTION_MISSING,
-                "text": {"type": "plain_text", "text": "欲しいチケットがなかった"},
-                "value": _encode_value({"s": search_id}),
-            }
-        )
-        blocks.append({"type": "actions", "elements": footer_elements})
+                "type": "actions",
+                "elements": [
+                    {
+                        "type": "button",
+                        "action_id": ACTION_MISSING,
+                        "text": {"type": "plain_text", "text": "欲しいチケットがなかった"},
+                        "value": _encode_value({"s": search_id}),
+                    }
+                ],
+            },
+        ]
         return fallback, blocks
 
     header_text = f"*類似チケット上位{len(hits)}件*（問い合わせ: {preview_query}{cat_note}）"
@@ -110,7 +142,9 @@ def build_search_response(
         {
             "type": "section",
             "text": {"type": "mrkdwn", "text": truncate_text(header_text, 2900)},
-        }
+        },
+        _build_category_filter_block(search_id, active_category),
+        {"type": "divider"},
     ]
 
     for rank, hit in enumerate(hits, start=1):
@@ -144,42 +178,6 @@ def build_search_response(
                 ],
             }
         )
-
-    categories = (
-        [c.strip() for c in available_categories if c.strip()][:MAX_CATEGORY_BUTTONS]
-        if available_categories is not None
-        else _extract_unique_categories(hits)
-    )
-    if categories or active_category:
-        cat_elements: list[dict[str, Any]] = []
-        for idx, cat in enumerate(categories):
-            cat_elements.append(
-                {
-                    "type": "button",
-                    "action_id": f"{ACTION_CATEGORY_PREFIX}{idx}",
-                    "text": {
-                        "type": "plain_text",
-                        "text": truncate_text(cat, MAX_BUTTON_LABEL_LENGTH),
-                    },
-                    "value": _encode_value({"s": search_id, "c": cat[:MAX_CATEGORY_VALUE_LENGTH]}),
-                }
-            )
-        if active_category:
-            cat_elements.append(
-                {
-                    "type": "button",
-                    "action_id": ACTION_CATEGORY_CLEAR,
-                    "text": {"type": "plain_text", "text": "絞り込み解除"},
-                    "value": _encode_value({"s": search_id}),
-                }
-            )
-        blocks.append(
-            {
-                "type": "context",
-                "elements": [{"type": "mrkdwn", "text": "カテゴリで絞り込み:"}],
-            }
-        )
-        blocks.append({"type": "actions", "elements": cat_elements})
 
     blocks.append({"type": "divider"})
     blocks.append(

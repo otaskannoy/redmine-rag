@@ -1426,3 +1426,38 @@
 - 次の作業と担当：
   1. メンテナー：HX90 へ最新 `main` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
   2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-slkcmb
+
+- 日時：2026-12-17 16:30 +09:00
+- 担当：メンテナー（人：HX90実機検証・カテゴリコンボボックス案A採用指示）、Gemini 4 Neon / Antigravity CLI（`external_select` 実装・テスト・HX90展開）
+- テーマ：Slack カテゴリ絞り込みのコンボボックス化（`external_select`＋`GET /categories`）
+- 課題：slack-adapter-category-combobox
+- 確認した統合先のコミット：f0de153（`origin/main`）
+- 前提・参照：[20261217-pr8mrg](devlog-0001.md#20261217-pr8mrg)、[docs/slack-adapter-design.md](../slack-adapter-design.md)
+- 引継ぎ：HX90 実機での初回確認（許可検索9・拒否1・役に立った1件、`redmine-rag-slack-stats` 正常）を受け、メンテナーの要望に基づき結果下のカテゴリボタン群を Web UI 同様の入力補完つきコンボボックス（`external_select`、案 A）へ差し替え・検証し `main` へ反映した。次は HX90 でコンボボックス実機確認と WinSW 2 つ目サービス常駐へ進む。
+
+### [DECISION] カテゴリ絞り込みを `external_select` コンボボックス（案 A）へ変更
+
+- 承認者と根拠：メンテナー。HX90 実機確認時に「Web UI のようなコンボボックスを想像していた」との指摘があり、提案した 2 案のうち「案 A（`external_select`＋`GET /categories`）」を選択した。
+- 適用範囲と反映先：[docs/slack-adapter-design.md](../slack-adapter-design.md)、[src/redmine_rag/slack_blocks.py](../../src/redmine_rag/slack_blocks.py)、[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)。
+
+### [FACT] 実装・初回実機確認・検証結果
+
+- HX90 初回実機確認（メンテナー実施）：WinSW 既存検索サーバー停止→`uv sync --extra slack`→再起動（`issues=11020`）後、`redmine-rag-slack` をフォアグラウンド起動し `redmine-rag-slack-stats` で `総検索数（許可 / 拒否）: 10 (9 / 1)`、`役に立った件数 / 率: 1 (11.1%)` を確認。
+- コンボボックス化実装内容：
+  - [src/redmine_rag/slack_blocks.py](../../src/redmine_rag/slack_blocks.py)：カテゴリボタン群を廃止し、結果上部に `external_select`（`action_id="filter_category_select"`, `block_id="category_select:<search_id>"`, 絞り込み時は `initial_option`＋隣に「絞り込み解除」ボタン）を配置。候補構築・前方一致優先ソート・100件上限制限の `build_category_options` を追加。
+  - [src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)：`fetch_categories` と `SlackAdapterService` の 60 秒 TTL キャッシュ、`handle_category_options`（`@app.options`、許可チャンネル外は空配列）を追加し、`handle_category_action` で `selected_option` を受け取るよう変更。併せて `_last_cleanup` の `time.monotonic()` 初期化と `None` 安全化も反映。
+  - [tests/test_slack_blocks.py](../../tests/test_slack_blocks.py)、[tests/test_slack_adapter.py](../../tests/test_slack_adapter.py)：`external_select`・`/categories` キャッシュ・チャンネル拒否・クリア操作・オプション絞り込みを検証。
+- 実行済み検証（最終コード編集後に実施）：
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`114 passed`
+
+### [OPEN] HX90 でのコンボボックス実機確認と WinSW 2 つ目サービス常駐
+
+- 確認済みの範囲：ローカル単体テスト 114 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ最新版を反映し、コンボボックスによるカテゴリ絞り込み・「絞り込み解除」・「欲しいチケットがなかった」モーダル、および WinSW 2 つ目サービス（`redmine-rag-slack-service`）の常駐を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。

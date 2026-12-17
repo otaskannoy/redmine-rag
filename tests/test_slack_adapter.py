@@ -24,9 +24,10 @@ from redmine_rag.slack_adapter import (
 )
 from redmine_rag.slack_blocks import (
     ACTION_CATEGORY_CLEAR,
-    ACTION_CATEGORY_PREFIX,
+    ACTION_CATEGORY_SELECT,
     ACTION_HELPFUL_PREFIX,
     ACTION_MISSING,
+    BLOCK_CATEGORY_SELECT_PREFIX,
     MODAL_MISSING_CALLBACK_ID,
 )
 from redmine_rag.slack_store import compute_stats, get_search, open_slack_connection
@@ -165,8 +166,15 @@ def test_channel_allowlist_denies_when_empty_or_unlisted(tmp_path: Path) -> None
 
 def test_command_category_filter_and_feedback_end_to_end(tmp_path: Path) -> None:
     calls: list[dict[str, Any]] = []
+    category_fetches: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/categories":
+            category_fetches.append(str(request.url))
+            return httpx.Response(
+                200,
+                json={"categories": ["株式会社ベータ", "株式会社アルファ", "共通システム"]},
+            )
         body = json.loads(request.content.decode("utf-8"))
         calls.append(body)
         if body.get("category") == "株式会社アルファ":
@@ -246,37 +254,69 @@ def test_command_category_filter_and_feedback_end_to_end(tmp_path: Path) -> None
     assert "山田" not in serialized
     assert "非送信項目" not in serialized
 
-    # Extract category filter button and helpful button values
-    cat_action: dict[str, Any] | None = None
+    # Extract category select block_id, helpful button, and missing button
+    cat_block_id = ""
     helpful_action: dict[str, Any] | None = None
     missing_action: dict[str, Any] | None = None
     for block in blocks:
+        bid = str(block.get("block_id", ""))
+        if bid.startswith(BLOCK_CATEGORY_SELECT_PREFIX):
+            cat_block_id = bid
         for elem in block.get("elements", []):
             aid = elem.get("action_id", "")
-            if aid.startswith(ACTION_CATEGORY_PREFIX) and cat_action is None:
-                cat_action = elem
-            elif aid.startswith(ACTION_HELPFUL_PREFIX) and helpful_action is None:
+            if aid.startswith(ACTION_HELPFUL_PREFIX) and helpful_action is None:
                 helpful_action = elem
             elif aid == ACTION_MISSING:
                 missing_action = elem
 
-    assert cat_action is not None
+    assert cat_block_id.startswith(BLOCK_CATEGORY_SELECT_PREFIX)
     assert helpful_action is not None
     assert missing_action is not None
-    first_search_id = json.loads(cat_action["value"])["s"]
+    first_search_id = cat_block_id.removeprefix(BLOCK_CATEGORY_SELECT_PREFIX)
 
-    # Click category filter -> replace_original=True and creates new search_id
+    # Options request in disallowed channel returns empty options without fetching /categories
+    denied_opts: list[dict[str, Any]] = []
+    service.handle_category_options(
+        lambda **kw: denied_opts.append(kw),
+        {"value": "アルファ"},
+        {"user": {"id": "U001"}, "channel": {"id": "C_OTHER"}},
+    )
+    assert denied_opts == [{"options": []}]
+    assert category_fetches == []
+
+    # Options requests in allowed channel fetch once (cached within TTL) and filter
+    opts_resp1: list[dict[str, Any]] = []
+    opts_resp2: list[dict[str, Any]] = []
+    service.handle_category_options(
+        lambda **kw: opts_resp1.append(kw),
+        {"value": "アルファ"},
+        {"user": {"id": "U001"}, "channel": {"id": "C_ALLOWED"}},
+    )
+    service.handle_category_options(
+        lambda **kw: opts_resp2.append(kw),
+        {"value": ""},
+        {"user": {"id": "U001"}, "channel": {"id": "C_ALLOWED"}},
+    )
+    assert len(category_fetches) == 1
+    assert [opt["value"] for opt in opts_resp1[0]["options"]] == ["株式会社アルファ"]
+    assert len(opts_resp2[0]["options"]) == 3
+
+    # Select category in external_select -> replace_original=True and creates new search_id
     filter_resp: list[dict[str, Any]] = []
     service.handle_category_action(
         lambda: None,
         lambda **kw: filter_resp.append(kw),
         {"user": {"id": "U001"}, "channel": {"id": "C_ALLOWED"}},
-        cat_action,
+        {
+            "action_id": ACTION_CATEGORY_SELECT,
+            "block_id": cat_block_id,
+            "selected_option": {"value": "株式会社アルファ"},
+        },
     )
     assert filter_resp[0]["replace_original"] is True
     assert calls[1] == {"query": "VPN接続できない", "top_k": 5, "category": "株式会社アルファ"}
 
-    # Find clear button and verify its search_id is different
+    # Find clear button and verify its search_id is different, then clear filter
     clear_action = next(
         elem
         for block in filter_resp[0]["blocks"]
@@ -289,6 +329,16 @@ def test_command_category_filter_and_feedback_end_to_end(tmp_path: Path) -> None
         stored_filtered = get_search(conn, filtered_search_id)
         assert stored_filtered is not None
         assert stored_filtered.category == "株式会社アルファ"
+
+    clear_resp: list[dict[str, Any]] = []
+    service.handle_category_action(
+        lambda: None,
+        lambda **kw: clear_resp.append(kw),
+        {"user": {"id": "U001"}, "channel": {"id": "C_ALLOWED"}},
+        clear_action,
+    )
+    assert clear_resp[0]["replace_original"] is True
+    assert calls[2] == {"query": "VPN接続できない", "top_k": 5}
 
     # Click helpful twice -> deduplicated, replace_original=False
     helpful_resp: list[dict[str, Any]] = []
@@ -335,7 +385,7 @@ def test_command_category_filter_and_feedback_end_to_end(tmp_path: Path) -> None
     )
     with contextlib.closing(open_slack_connection(cfg.db_path)) as conn:
         stats = compute_stats(conn)
-        assert stats.allowed_searches == 2
+        assert stats.allowed_searches == 3
         assert stats.helpful_count == 1
         assert stats.missing_count == 1
 
@@ -582,7 +632,7 @@ def test_user_rate_limiter_throttles_cleanup(monkeypatch: pytest.MonkeyPatch) ->
         assert limiter.allow(f"u{i}") is True
     assert len(limiter._buckets) == 1025
 
-    # Triggers initial cleanup at t=100.0 (now - 0.0 >= 60.0); none stale yet.
+    # Initial _last_cleanup=100.0, so at t=100.0 cleanup does not trigger yet.
     assert limiter.allow("u_trigger") is True
     assert len(limiter._buckets) == 1026
 
