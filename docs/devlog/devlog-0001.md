@@ -1400,3 +1400,29 @@
   1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
   2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
   3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8mrg
+
+- 日時：2026-12-17 15:55 +09:00
+- 担当：メンテナー（人：PR #8 マージ承認）、Gemini 4 Neon / Antigravity CLI（マージ記録・PR #8 マージ実施）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)（Slack Socket Mode アダプタ）の `main` マージ
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`6815c69`）
+- 前提・参照：[20261217-pr8r4x](devlog-0001.md#20261217-pr8r4x)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の 5 回目レビュー内容を確認のうえ、メンテナー承認により `main` へマージする。残作業は HX90 への最新 `main` 展開・実機確認・WinSW 2つ目サービス常駐および社内運用ルール最終確認・社内試用案内。
+
+### [FACT] マージ前最終レビュー評価と検証状況
+
+- Gemini Code Assist 5 回目レビュー（`6815c69` 対象）：`actions` ブロック要素上限 5 個の指摘は現行 Slack Block Kit 仕様（最大 25 個）と絞り込み時（1 カテゴリのみ表示）の前提から実害なし。他 3 件（`_last_cleanup` の初期値、`None` 時の文字列フォールバック）も軽微・防御的内容であり、現状のままマージ可と判断した。
+- コード変更は行っていないためテストは再実行していない（直前の `6815c69` にて `pytest` 114 passed・`ruff`・`mypy` 全通過を確認済み）。
+
+### [DECISION] PR #8 をマージする
+
+- 承認者と根拠：メンテナー。本セッションでの「マージしてOK」という指示による。
+- 適用範囲と反映先：本コミットを含めて [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)（`feat/slack-adapter`）を `main` へマージする。
+
+### [OPEN] HX90 実機確認と運用開始準備
+
+- 次の作業と担当：
+  1. メンテナー：HX90 へ最新 `main` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。

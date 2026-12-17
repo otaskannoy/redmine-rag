@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-17
-- 自分のログの反映済み位置：[20261217-pr8r4x（PR #8 4回目レビュー指摘の反映）](devlog-0001.md#20261217-pr8r4x)
+- 自分のログの反映済み位置：[20261217-pr8mrg（PR #8 マージ）](devlog-0001.md#20261217-pr8mrg)
 
 ## 進行中の作業
 
@@ -14,5 +14,5 @@
 - ドキュメントと実装の差異を点検し、見つかった6件（design.md の未実装の reload 方式の記述、API 仕様の不足、同期コマンドのヘルプ文言、`MAX_TEXT_LENGTH` と問い合わせ上限の関係、`HF_HOME` の記載漏れ、README 冒頭の説明）を修正した。あわせて不要になった `get_latest_updated_on` を削除した。[PR #7](https://github.com/otaskannoy/redmine-rag/pull/7) で2回のレビュー（いずれもマージ可、軽微指摘はすべて反映）を経て `main` へマージした。[セッション記録](devlog-0001.md#20261216-hjtoui)・[レビュー対応](devlog-0001.md#20261216-txneu6)・[マージ](devlog-0001.md#20261216-4hrcjy)
 - [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) は、HX90 実機キャッシュの `revision`（`18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`）確認後に `3729e98` にて `RuriEncoder` の `revision` 固定と `HF_HUB_OFFLINE=1` 手順書追記を `main` へ反映し、クローズ完了済み（`pytest` 92 passed・`ruff`・`mypy` 全通過）。[セッション記録](devlog-0001.md#20261217-revpin)
 - HX90 実機にて `3729e98` 反映、`HF_HUB_OFFLINE=1` ＋ `revision` 固定起動、PR #4 のブラウザ確認（1〜4 すべて OK）、日次タスク（`Redmine RAG Daily Sync`：`LastTaskResult=0`）、WinSW v2.15.0 サービス登録・起動（`/health` `status=ok, issues=11020`、`StartType=Automatic`）、および WinSW サービス稼働下での日次タスク連携（`LastTaskResult=0`）まですべて完了。あわせて `20261216-hxbat5`・`20261216-psenv3` の担当欄訂正（`[CORRECTION]`）を記録済み。[セッション記録](devlog-0001.md#20261217-hx90svc)
-- [docs/slack-adapter-design.md](../slack-adapter-design.md) に基づき、`feat/slack-adapter` ブランチで [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)（Slack Socket Mode アダプタ一式、`--extra slack` 構成）を作成。Muse・Gemini Code Assist の1〜4回目レビュー指摘（引用符付きシークレットマスク、リンク構築前のタイトル200文字切詰、`httpx.Client` 再利用、レートリミッター掃除の間引き、`httpx.RequestError` 捕捉、チケットID 10桁制限、Windows JST、WAL 1回化、ボタン `value` 上限、ループバック URL 検証、チャンネル許可チェック、`views_open` 例外処理）をすべて反映して `pytest` 114 passed・`ruff`・`mypy` 全通過を確認済み。[セッション記録](devlog-0001.md#20261217-pr8r4x)
-- 残作業（メンテナー担当）：HX90 への `feat/slack-adapter` 反映と `uv sync --extra slack`・実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐確認、確認後の [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) マージ、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。
+- [docs/slack-adapter-design.md](../slack-adapter-design.md) に基づき、Slack Socket Mode アダプタ一式（`--extra slack` 構成、Muse・Gemini Code Assist のレビュー指摘反映、`pytest` 114 passed・`ruff`・`mypy` 全通過）を [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) にて `main` へマージ済み。[セッション記録](devlog-0001.md#20261217-pr8mrg)
+- 残作業（メンテナー担当）：HX90 への最新 `main` 反映と `uv sync --extra slack`・実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐確認、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。
