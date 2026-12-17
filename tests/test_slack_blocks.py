@@ -11,6 +11,7 @@ from redmine_rag.slack_blocks import (
     ACTION_MISSING,
     MAX_BUTTON_LABEL_LENGTH,
     MAX_CATEGORY_VALUE_LENGTH,
+    MAX_TITLE_DISPLAY_LENGTH,
     MODAL_MISSING_CALLBACK_ID,
     SlackSearchHit,
     build_missing_modal,
@@ -125,3 +126,25 @@ def test_build_search_response_truncates_extremely_long_category_value() -> None
                     assert len(elem["text"]["text"]) <= MAX_BUTTON_LABEL_LENGTH
                     assert len(elem["value"]) <= 2000
                     assert len(json.loads(elem["value"])["c"]) == MAX_CATEGORY_VALUE_LENGTH
+
+
+def test_build_search_response_truncates_long_title_without_breaking_link() -> None:
+    huge_title = "あ" * 3500
+    hits = [
+        SlackSearchHit(
+            issue_id=202,
+            title=huge_title,
+            url="https://redmine.example.com/issues/202",
+            score=0.88,
+            updated_on="2026-12-17T00:00:00Z",
+            category="カテゴリA",
+        )
+    ]
+    _, blocks = build_search_response("search-uuid-5", "テスト", hits)
+    result_text = str(blocks[1]["text"]["text"])
+    first_line, meta_line = result_text.split("\n", 1)
+    assert first_line.startswith("*1. <https://redmine.example.com/issues/202|#202 ")
+    assert first_line.endswith("…>*")
+    label = first_line.split("|#202 ", 1)[1][:-2]
+    assert len(label) == MAX_TITLE_DISPLAY_LENGTH
+    assert "類似度 0.88" in meta_line

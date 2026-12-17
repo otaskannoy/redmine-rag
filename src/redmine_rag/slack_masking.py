@@ -9,7 +9,7 @@ JST = timezone(timedelta(hours=9))
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _SECRET_RE = re.compile(
-    r"(?i)\b(?:password|passwd|pwd|api[_-]?key|access[_-]?token|token|secret)\s*[:=]\s*[^\s,;\"']+"
+    r"""(?i)\b(?:password|passwd|pwd|api[_-]?key|access[_-]?token|token|secret)\s*[:=]\s*(?:"[^"]+"|'[^']+'|[^\s,;\"']+)"""
 )
 _IPV4_RE = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:0\d{1,4}-\d{1,4}-\d{3,4}|0[789]0\d{8})(?!\d)")

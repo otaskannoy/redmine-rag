@@ -31,6 +31,12 @@ def test_mask_title_masks_personal_and_secret_patterns() -> None:
     assert "abc_xyz" not in masked
     assert "[REDACTED]" in masked
 
+    quoted = "エラー password=\"my secret 123\" と api_key='tok_abc_123' を確認"
+    masked_quoted = mask_title(quoted)
+    assert "my secret 123" not in masked_quoted
+    assert "tok_abc_123" not in masked_quoted
+    assert masked_quoted == "エラー [REDACTED] と [REDACTED] を確認"
+
 
 def test_mask_title_preserves_general_terms_and_company_names() -> None:
     raw = "株式会社サンプル お客様のご担当者様向けVPN接続エラー（タナカさん対応分）"

@@ -23,6 +23,7 @@ MODAL_MISSING_CALLBACK_ID = "feedback_missing_modal"
 MAX_BUTTON_LABEL_LENGTH = 75
 MAX_CATEGORY_BUTTONS = 5
 MAX_CATEGORY_VALUE_LENGTH = 200
+MAX_TITLE_DISPLAY_LENGTH = 200
 
 
 @dataclass(frozen=True)
@@ -113,7 +114,8 @@ def build_search_response(
     ]
 
     for rank, hit in enumerate(hits, start=1):
-        safe_title = escape_mrkdwn(mask_title(hit.title), for_link_label=True)
+        masked_title = truncate_text(mask_title(hit.title), MAX_TITLE_DISPLAY_LENGTH)
+        safe_title = escape_mrkdwn(masked_title, for_link_label=True)
         safe_url = escape_mrkdwn(hit.url)
         jst_updated = format_jst_datetime(hit.updated_on)
         meta_parts: list[str] = []
