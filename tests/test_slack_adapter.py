@@ -16,6 +16,7 @@ import yaml
 from redmine_rag.slack_adapter import (
     SlackAdapterConfig,
     SlackAdapterService,
+    SlackSearchError,
     create_bolt_app,
     load_slack_config,
     search_tickets,
@@ -476,3 +477,56 @@ def test_feedback_actions_enforce_channel_allowlist_and_handle_modal_errors(
         stats = compute_stats(conn)
         assert stats.helpful_count == 0
         assert stats.missing_count == 0
+
+
+def test_search_tickets_wraps_request_error_and_modal_caps_issue_digits(tmp_path: Path) -> None:
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.RequestError("broken request", request=request)
+
+    with pytest.raises(SlackSearchError, match="Failed to connect"):
+        search_tickets(
+            "http://127.0.0.1:8000/search",
+            "VPN",
+            transport=httpx.MockTransport(failing_handler),
+        )
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"results": []})
+
+    cfg = _make_config(tmp_path)
+    service = SlackAdapterService(cfg, transport=httpx.MockTransport(ok_handler))
+    cmd_resp: list[dict[str, Any]] = []
+    service.handle_command(
+        lambda: None,
+        lambda **kw: cmd_resp.append(kw),
+        {"user_id": "U001", "channel_id": "C_ALLOWED", "text": "テスト"},
+    )
+    missing_btn = next(
+        elem
+        for block in cmd_resp[0]["blocks"]
+        for elem in block.get("elements", [])
+        if elem.get("action_id") == ACTION_MISSING
+    )
+    search_id = json.loads(missing_btn["value"])["s"]
+
+    service.handle_missing_submission(
+        lambda: None,
+        {"user": {"id": "U001"}},
+        {
+            "private_metadata": search_id,
+            "state": {
+                "values": {
+                    "missing_issue_block": {"missing_issue_input": {"value": "99999999999"}},
+                    "missing_comment_block": {"missing_comment_input": {"value": "桁数超過"}},
+                }
+            },
+        },
+    )
+    with contextlib.closing(open_slack_connection(cfg.db_path)) as conn:
+        row = conn.execute(
+            "SELECT issue_id, comment FROM feedback WHERE search_id = ? AND kind = 'missing'",
+            (search_id,),
+        ).fetchone()
+        assert row is not None
+        assert int(row["issue_id"]) == 0
+        assert str(row["comment"]) == "桁数超過"

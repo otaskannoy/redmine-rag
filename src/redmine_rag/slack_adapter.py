@@ -202,7 +202,7 @@ def search_tickets(
     try:
         with httpx.Client(timeout=timeout, transport=transport, trust_env=False) as client:
             response = client.post(search_url, json=payload)
-    except httpx.TransportError as exc:
+    except httpx.RequestError as exc:
         raise SlackSearchError(f"Failed to connect to search API {search_url}: {exc}") from exc
 
     if response.status_code != 200:
@@ -558,7 +558,7 @@ class SlackAdapterService:
         parsed_issue_id = 0
         if isinstance(issue_val, str) and issue_val.strip():
             digits = issue_val.strip().lstrip("#")
-            if digits.isdigit():
+            if digits.isdigit() and len(digits) <= 10:
                 candidate = int(digits)
                 if candidate > 0:
                     parsed_issue_id = candidate

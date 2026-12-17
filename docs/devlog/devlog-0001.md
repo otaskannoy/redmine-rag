@@ -1309,3 +1309,33 @@
   1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
   2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
   3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261217-pr8r2x
+
+- 日時：2026-12-17 15:00 +09:00
+- 担当：メンテナー（人：再レビュー通知・修正指示）、Gemini 4 Neon / Antigravity CLI（再レビュー指摘反映・テスト・PR更新）
+- テーマ：[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) Gemini 再レビュー指摘2件の反映
+- 課題：slack-adapter-implementation
+- 確認した統合先のコミット：f0774b5（`origin/main`）。作業ブランチ `feat/slack-adapter`（`f1a63a3`）
+- 前提・参照：[20261217-pr8rev](devlog-0001.md#20261217-pr8rev)、[PR #8](https://github.com/otaskannoy/redmine-rag/pull/8)
+- 引継ぎ：PR #8 の Gemini Code Assist 2回目レビュー（Critical/High 0件、Medium 2件）の指摘2件を反映し、`pytest` 111件・`ruff`・`mypy` 全通過を確認して `feat/slack-adapter` へプッシュ。
+
+### [FACT] Gemini 再レビュー指摘の反映内容と検証結果
+
+- 修正内容（[src/redmine_rag/slack_adapter.py](../../src/redmine_rag/slack_adapter.py)）：
+  - `search_tickets` の例外捕捉を `httpx.TransportError` から `httpx.RequestError` へ拡張し、タイムアウト等の全リクエスト起因例外を `SlackSearchError` に変換。
+  - `handle_missing_submission` のチケット番号パースに `len(digits) <= 10` の桁数制限を追加（超過時は `issue_id=0` 扱い）。
+- テスト・検証結果（最終コード編集後に実施）：
+  - [tests/test_slack_adapter.py](../../tests/test_slack_adapter.py) に `test_search_tickets_wraps_request_error_and_modal_caps_issue_digits` を追加。
+  - `uv run --frozen --offline --extra slack ruff format --check .`：`39 files already formatted`
+  - `uv run --frozen --offline --extra slack ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline --extra slack mypy src tests scripts`：`Success: no issues found in 30 source files`
+  - `uv run --frozen --offline --extra slack pytest -v`：`111 passed`
+
+### [OPEN] HX90 実機確認と PR #8 のマージ
+
+- 確認済みの範囲：PR #8 の再レビュー指摘反映および自動テスト 111 件・静的解析全通過。
+- 次の作業と担当：
+  1. メンテナー：HX90 へ `feat/slack-adapter` を反映し、`uv sync --extra slack` 後に実 `/search` 連動・カテゴリ絞り込み・ボタン/モーダル・WinSW 2つ目サービス常駐を確認する。
+  2. メンテナー：実機確認後に [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) を `main` へマージする。
+  3. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
