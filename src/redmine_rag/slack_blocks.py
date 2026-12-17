@@ -22,6 +22,7 @@ MODAL_MISSING_CALLBACK_ID = "feedback_missing_modal"
 
 MAX_BUTTON_LABEL_LENGTH = 75
 MAX_CATEGORY_BUTTONS = 5
+MAX_CATEGORY_VALUE_LENGTH = 200
 
 
 @dataclass(frozen=True)
@@ -158,7 +159,7 @@ def build_search_response(
                         "type": "plain_text",
                         "text": truncate_text(cat, MAX_BUTTON_LABEL_LENGTH),
                     },
-                    "value": _encode_value({"s": search_id, "c": cat}),
+                    "value": _encode_value({"s": search_id, "c": cat[:MAX_CATEGORY_VALUE_LENGTH]}),
                 }
             )
         if active_category:

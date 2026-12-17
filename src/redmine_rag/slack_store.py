@@ -80,7 +80,6 @@ def open_slack_connection(db_path: Path) -> sqlite3.Connection:
         db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=5000;")
     return conn
 
@@ -88,6 +87,7 @@ def open_slack_connection(db_path: Path) -> sqlite3.Connection:
 def init_slack_db(db_path: Path) -> None:
     """Create the Slack searches and feedback tables if they do not exist."""
     with contextlib.closing(open_slack_connection(db_path)) as conn, conn:
+        conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute(_CREATE_SEARCHES_TABLE_SQL)
         conn.execute(_CREATE_FEEDBACK_TABLE_SQL)
 

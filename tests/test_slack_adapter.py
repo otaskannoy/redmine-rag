@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,25 @@ def test_load_slack_config_validation_and_defaults(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="SLACK_APP_TOKEN"):
         load_slack_config({"SLACK_BOT_TOKEN": "xoxb-1", "SLACK_APP_TOKEN": "invalid"})
+
+    with pytest.raises(ValueError, match="loopback"):
+        load_slack_config(
+            {
+                "SLACK_BOT_TOKEN": "xoxb-1",
+                "SLACK_APP_TOKEN": "xapp-1",
+                "SLACK_SEARCH_URL": "https://example.com/search",
+            }
+        )
+
+    for local_url in ("http://localhost:8000/search", "http://[::1]:8000/search"):
+        local_cfg = load_slack_config(
+            {
+                "SLACK_BOT_TOKEN": "xoxb-1",
+                "SLACK_APP_TOKEN": "xapp-1",
+                "SLACK_SEARCH_URL": local_url,
+            }
+        )
+        assert local_cfg.search_url == local_url
 
 
 def test_search_tickets_ignores_proxy_env_and_strips_custom_fields(
@@ -290,7 +310,7 @@ def test_command_category_filter_and_feedback_end_to_end(tmp_path: Path) -> None
 
     service.handle_missing_action(
         lambda: None,
-        {"trigger_id": "trig-1", "user": {"id": "U001"}},
+        {"trigger_id": "trig-1", "user": {"id": "U001"}, "channel": {"id": "C_ALLOWED"}},
         missing_action,
         _FakeClient(),
     )
@@ -365,3 +385,94 @@ def test_slack_manifest_and_winsw_template_are_valid() -> None:
     assert env_map["SLACK_DB_PATH"] == "%BASE%\\data\\redmine_rag_slack.db"
     assert env_map["SLACK_BOT_TOKEN"].startswith("xoxb-your-")
     assert env_map["SLACK_APP_TOKEN"].startswith("xapp-your-")
+
+
+def test_feedback_actions_enforce_channel_allowlist_and_handle_modal_errors(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "issue_id": 10,
+                        "title": "テスト",
+                        "url": "https://redmine.example.com/issues/10",
+                        "score": 0.9,
+                        "updated_on": "2026-12-17T00:00:00Z",
+                    }
+                ]
+            },
+        )
+
+    cfg = _make_config(tmp_path)
+    service = SlackAdapterService(cfg, transport=httpx.MockTransport(handler))
+
+    cmd_resp: list[dict[str, Any]] = []
+    service.handle_command(
+        lambda: None,
+        lambda **kw: cmd_resp.append(kw),
+        {"user_id": "U001", "channel_id": "C_ALLOWED", "text": "テスト"},
+    )
+    helpful_action = next(
+        elem
+        for block in cmd_resp[0]["blocks"]
+        for elem in block.get("elements", [])
+        if str(elem.get("action_id", "")).startswith(ACTION_HELPFUL_PREFIX)
+    )
+    search_id = json.loads(helpful_action["value"])["s"]
+
+    # Unlisted channel cannot record helpful feedback or open modal
+    denied_helpful: list[dict[str, Any]] = []
+    service.handle_helpful_action(
+        lambda: None,
+        lambda **kw: denied_helpful.append(kw),
+        {"user": {"id": "U001"}, "channel": {"id": "C_OTHER"}},
+        helpful_action,
+    )
+    assert "実行できません" in denied_helpful[0]["text"]
+
+    opened_views: list[dict[str, Any]] = []
+
+    class _RecordingClient:
+        def views_open(self, **kwargs: Any) -> None:
+            opened_views.append(kwargs)
+
+    service.handle_missing_action(
+        lambda: None,
+        {"trigger_id": "trig-2", "user": {"id": "U001"}, "channel": {"id": "C_OTHER"}},
+        {"action_id": ACTION_MISSING, "value": json.dumps({"s": search_id})},
+        _RecordingClient(),
+    )
+    assert opened_views == []
+
+    # views_open exception in allowed channel is logged without raising
+    class _FailingClient:
+        def views_open(self, **kwargs: Any) -> None:
+            raise RuntimeError("expired trigger_id")
+
+    with caplog.at_level(logging.ERROR, logger="redmine_rag.slack_adapter"):
+        service.handle_missing_action(
+            lambda: None,
+            {"trigger_id": "trig-3", "user": {"id": "U001"}, "channel": {"id": "C_ALLOWED"}},
+            {"action_id": ACTION_MISSING, "value": json.dumps({"s": search_id})},
+            _FailingClient(),
+        )
+    assert any("Failed to open missing-result modal" in rec.message for rec in caplog.records)
+
+    # Modal submission for a search from an unallowed channel is ignored
+    restricted_service = SlackAdapterService(
+        _make_config(tmp_path, allowed_channels=frozenset({"C_DIFFERENT"})),
+        transport=httpx.MockTransport(handler),
+    )
+    restricted_service.handle_missing_submission(
+        lambda: None,
+        {"user": {"id": "U001"}},
+        {"private_metadata": search_id, "state": {"values": {}}},
+    )
+    with contextlib.closing(open_slack_connection(cfg.db_path)) as conn:
+        stats = compute_stats(conn)
+        assert stats.helpful_count == 0
+        assert stats.missing_count == 0

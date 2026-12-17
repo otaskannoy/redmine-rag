@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -38,6 +39,7 @@ from redmine_rag.slack_store import (
 )
 
 logger = logging.getLogger(__name__)
+LOCAL_SEARCH_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 DEFAULT_SLACK_RATE_LIMIT_REQUESTS = 20
 DEFAULT_SLACK_RATE_LIMIT_WINDOW_SECONDS = 60
 
@@ -104,6 +106,15 @@ def load_slack_config(environ: Mapping[str, str] | None = None) -> SlackAdapterC
 
     raw_search_url = env.get("SLACK_SEARCH_URL", "").strip()
     if raw_search_url:
+        parsed_url = urlparse(raw_search_url)
+        if (
+            parsed_url.scheme not in ("http", "https")
+            or parsed_url.hostname not in LOCAL_SEARCH_HOSTS
+        ):
+            raise ValueError(
+                "SLACK_SEARCH_URL must use http(s) on a loopback host "
+                "(127.0.0.1, localhost, or ::1)"
+            )
         search_url = raw_search_url
     else:
         port = _parse_int_env(
@@ -457,7 +468,14 @@ class SlackAdapterService:
     ) -> None:
         """Record a helpful ticket click idempotently."""
         ack()
-        user_id, _ = _extract_user_and_channel(body)
+        user_id, channel_id = _extract_user_and_channel(body)
+        if not self.is_channel_allowed(channel_id):
+            respond(
+                response_type="ephemeral",
+                replace_original=False,
+                text="このチャンネルでは操作を実行できません。",
+            )
+            return
         payload = _parse_action_value(action.get("value"))
         search_id = str(payload.get("s", "")).strip()
         raw_issue = payload.get("i")
@@ -498,12 +516,18 @@ class SlackAdapterService:
     ) -> None:
         """Open the missing-result modal immediately before trigger_id expires."""
         ack()
+        _, channel_id = _extract_user_and_channel(body)
+        if not self.is_channel_allowed(channel_id):
+            return
         trigger_id = str(body.get("trigger_id", "")).strip()
         if not trigger_id:
             return
         payload = _parse_action_value(action.get("value"))
         search_id = str(payload.get("s", "")).strip()
-        client.views_open(trigger_id=trigger_id, view=build_missing_modal(search_id))
+        try:
+            client.views_open(trigger_id=trigger_id, view=build_missing_modal(search_id))
+        except Exception as exc:
+            logger.error("Failed to open missing-result modal: %s", exc)
 
     def handle_missing_submission(
         self,
@@ -541,6 +565,9 @@ class SlackAdapterService:
 
         comment_text = str(comment_val).strip() if isinstance(comment_val, str) else None
         with contextlib.closing(open_slack_connection(self._config.db_path)) as conn:
+            stored = get_search(conn, search_id)
+            if stored is None or not self.is_channel_allowed(stored.channel_id):
+                return
             record_feedback(
                 conn,
                 search_id=search_id,
