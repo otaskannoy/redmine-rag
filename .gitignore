@@ -46,3 +46,6 @@ Thumbs.db
 .DS_Store
 .vscode/
 .idea/
+
+# Local-only image assets
+docs/images/redmine-icon.png

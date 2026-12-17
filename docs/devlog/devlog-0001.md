@@ -1486,3 +1486,28 @@
 - 次の作業と担当：
   1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（および再起動後の自動復帰）を念押し確認する。
   2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261218-imgdoc
+
+- 日時：2026-12-18 08:58 +09:00
+- 担当：メンテナー（人：全体図作成・README埋め込み・アイコン除外push指示）、Gemini 4 Neon / Antigravity CLI（全体図生成・README/gitignore更新・開発ログ記録）
+- テーマ：社内周知用全体構成・データフロー図の作成と README 掲載（Slack 見出し修正記録含む）
+- 課題：overview-diagram-and-readme
+- 確認した統合先のコミット：cde5d68（`origin/main`）＋先行コミット `d873280`
+- 前提・参照：[20261217-slksvc](devlog-0001.md#20261217-slksvc)、[README.md](../../README.md)
+- 引継ぎ：社内周知用の全体構成・データフロー図 [docs/images/redmine-rag-overview.png](../images/redmine-rag-overview.png) を作成し、[README.md](../../README.md) 冒頭へ掲載した（Slack アプリアイコン `docs/images/redmine-icon.png` はローカル保持専用として `.gitignore` に追加）。運用開始前の残作業を継続。
+
+### [FACT] 全体構成図・README 掲載および先行修正の状況
+
+- 全体構成・データフロー図の追加：
+  - [docs/images/redmine-rag-overview.png](../images/redmine-rag-overview.png) を生成（Nano Banana / PNG 変換・目視確認済み）し、[README.md](../../README.md) 冒頭（`## 概要` の直前）へ埋め込んだ。
+  - ローカル保存した `docs/images/redmine-icon.png` は、パブリックリポジトリの共有対象から外すため [.gitignore](../../.gitignore) へ追加し、ローカルのみ保持とした。
+- 先行コード修正（`d873280`）：
+  - Slack 応答見出し `*類似チケット上位{len(hits)}件*（...` の直後に全角括弧が続いて太字が効かない問題を修正（半角スペース挿入、[src/redmine_rag/slack_blocks.py](../../src/redmine_rag/slack_blocks.py)、[tests/test_slack_blocks.py](../../tests/test_slack_blocks.py)）。最終編集後に `ruff`・`mypy`・`pytest`（`114 passed`）全通過済み。
+- 本セッションはドキュメント・画像・`.gitignore` のみのためテストは再実行していない（`git diff --check` のみ実施）。
+
+### [OPEN] サービス常駐下での疎通確認・社内運用ルール確認・社内試用
+
+- 次の作業と担当：
+  1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
