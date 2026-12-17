@@ -1141,3 +1141,37 @@
 - 次の作業と担当：
   1. メンテナー：本コミットを `origin/main` へ `push` し、[Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) をクローズする。
   2. メンテナー：HX90 への最新 `main` 反映、WinSW サービス化（未実施の場合）、PR #4 のブラウザ確認、社内試用の案内と事例収集、および `20261216-hxbat5`・`20261216-psenv3` の担当欄（「AI」のみ）の訂正。
+
+## 20261217-hx90svc
+
+- 日時：2026-12-17 11:16 +09:00
+- 担当：メンテナー（人：HX90実機への最新版反映・ブラウザ確認・WinSWサービス登録・動作確認）、Gemini 4 Neon / Antigravity CLI（Issue #1 クローズ・配備支援・開発ログ記録）
+- テーマ：HX90 への最新版反映・PR #4 ブラウザ確認・WinSW サービス化および Issue #1 クローズ
+- 課題：hx90-winsw-service-deployment
+- 確認した統合先のコミット：3729e98（`origin/main`）
+- 前提・参照：[20261217-revpin](devlog-0001.md#20261217-revpin)、[20261216-2kticx](devlog-0001.md#20261216-2kticx)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+- 引継ぎ：Issue #1 のクローズ、HX90 実機への `3729e98` 反映、`HF_HUB_OFFLINE=1` ＋ `revision` 固定での起動・PR #4 ブラウザ確認（1〜4 すべて OK）、および WinSW v2.15.0 による検索サーバーの Windows サービス登録・起動（`/health` `status=ok, issues=11020`）まで完了。残作業は WinSW サービス稼働下での日次タスク連携の念押し確認、社内試用案内・事例収集（[docs/feedback-kit.md](../feedback-kit.md)）、および Slack アダプタ実装（[docs/slack-adapter-design.md](../slack-adapter-design.md)）の着手判断。
+
+### [FACT] HX90 本番常駐配備および Issue #1 クローズの結果
+
+- GitHub [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) クローズ：`gh issue close 1` により、`3729e98` での `revision` 固定および `HF_HUB_OFFLINE=1` 手順書追記の完了コメントを投稿してクローズ済み。
+- HX90 実機への最新版反映・オフライン起動・ブラウザ確認：
+  - `3729e98` を上書き反映し `uv sync` を実行（`redmine-rag==0.1.0` 更新）。
+  - `$env:HF_HUB_OFFLINE` が `1`、`MODEL_REVISION` が `18b60fb8c2b9df296fb4212bb7d23ef94e579cd3` であることを確認のうえ検索サーバーを起動し、エラーなく推論・検索できることを確認。
+  - PR #4 マージ後のブラウザ確認項目（[20261216-2kticx](devlog-0001.md#20261216-2kticx)：文字数カウント表示と 4000 文字超エラー、カテゴリ 200 文字上限案内、JST 更新日時表示）をメンテナーが実機で確認し、すべて OK であることを確認（2026-12-17）。
+- WinSW サービス登録・起動（管理者 PowerShell）：
+  - WinSW v2.15.0（`WinSW-x64.exe`）を `redmine-rag-service.exe` として配置し、`redmine-rag-service.xml`（`HOST=0.0.0.0`、`HF_HOME=%BASE%\cache\huggingface`、`HF_HUB_OFFLINE=1` 等、API キー非記載）を作成。
+  - `.\redmine-rag-service.exe install` および `start` を実行し、`status` が `Started`、`Invoke-RestMethod http://127.0.0.1:8000/health` が `status=ok, issues=11020`（先般の日次タスクにより新規 3 件自動取込済み）であることを確認。
+
+### [CORRECTION] 過去セッションの担当欄訂正
+
+- 対象：[20261216-hxbat5](devlog-0001.md#20261216-hxbat5) および [20261216-psenv3](devlog-0001.md#20261216-psenv3) の「担当」欄
+- 訂正内容：「AI（...）」とのみ記載されていた点を、モデル名・ツール名を含む **`Gemini 4 Neon / Antigravity CLI`** に訂正する（同一会話セッションにおける実施履歴に基づく）。
+
+### [OPEN] WinSW × 日次タスク連携確認・社内試用・Slack アダプタ
+
+- 確認済みの範囲：HX90 での検索サーバー常駐サービス化、オフラインモデル起動、PR #4 ブラウザ確認、Issue #1 クローズまで完了。
+- 次の作業と担当：
+  1. メンテナー：WinSW サービス稼働下での `Redmine RAG Daily Sync` タスク連携を念押し確認する（`Start-ScheduledTask` 後に `LastTaskResult=0` となること）。
+  2. メンテナー：社内試用の案内送付およびフィードバック・事例収集を実施する（[docs/feedback-kit.md](../feedback-kit.md)）。
+  3. メンテナー／AI：Slack アダプタ実装（[docs/slack-adapter-design.md](../slack-adapter-design.md)）の着手判断を行う。
