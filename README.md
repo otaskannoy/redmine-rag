@@ -37,7 +37,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
    - 同期バッチに必須: `REDMINE_URL`、`REDMINE_API_KEY`
    - 同期バッチの任意設定: `REDMINE_PROJECT_ID`（対象プロジェクトの識別子またはID）、`REDMINE_CUSTOM_FIELDS`（埋め込み対象カスタムフィールド、既定 `現象,原因,対応`）
    - 共通・任意（既定値あり）: `DB_PATH`（`./data/redmine_rag.db`）、`MAX_TEXT_LENGTH`（`4000`、埋め込み前に切り詰める文字数。検索画面・API の問い合わせ上限 4000 文字は固定で、この設定では変わりません）、`HOST`（`0.0.0.0`）、`PORT`（`8000`）
-   - モデルキャッシュ（任意・推奨）: `HF_HOME`（Hugging Face のモデルキャッシュの場所。WinSW とタスクスケジューラで同じ**絶対パス**を指定します。相対パスは作業ディレクトリによって指す場所が変わります）
+   - モデルキャッシュ（任意・推奨）: `HF_HOME`（Hugging Face のモデルキャッシュの場所。WinSW とタスクスケジューラで同じ**絶対パス**を指定します。相対パスは作業ディレクトリによって指す場所が変わります）、`HF_HUB_OFFLINE=1`（初回モデルダウンロード完了後に設定すると、以降の起動時に Hugging Face Hub へ問い合わせずローカルキャッシュのみを使用します）
    - APIサーバー保護・公開制御（任意・既定値あり）: `MAX_CONCURRENT_ENCODES`（推論並列数上限、既定 `1`）、`SEARCH_RATE_LIMIT_REQUESTS`（検索レート制限回数、`0` で無効、既定 `60`）、`SEARCH_RATE_LIMIT_WINDOW_SECONDS`（制限ウィンドウ秒数、既定 `60`）、`ENABLE_DOCS`（`/docs`・`/redoc`・`/openapi.json` の有効化、既定 `false`）
 3. インデックスを作成する（初回のみ `cl-nagoya/ruri-v3-310m` 約1.2GBが Hugging Face Hub から自動ダウンロードされます）
    - WinSW 常駐サービス（既定 `LocalSystem`）とタスクスケジューラ間でキャッシュを共有するため、本番配置時は `HF_HOME` を共通の絶対パスに設定することを推奨します（詳細は [deploy/winsw/README.md](deploy/winsw/README.md) 参照）。

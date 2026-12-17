@@ -9,7 +9,7 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
    - **APIキー（`REDMINE_API_KEY`）や `REDMINE_URL` は検索APIサーバーには不要**なため、XMLには記載しないでください。
    - `redmine-rag-server.exe` は `<env>` の `HOST` / `PORT` を自動読み込みし、設計仕様どおり Uvicorn を `--workers 1` で起動します。
    - 定期同期からの `POST http://127.0.0.1:<PORT>/admin/reload` を通すため、`HOST` は既定の `0.0.0.0`（または `127.0.0.1`）のままとし、特定の LAN IP には固定しないでください。LAN 内の別 PC からアクセスする場合は、Windows Defender ファイアウォールで `PORT`（既定 TCP `8000`）の受信許可を追加してください。
-   - **Hugging Face モデルキャッシュの共有（重要）**: WinSW の既定実行アカウントは `LocalSystem` であり、タスクスケジューラ（通常ユーザー）とユーザープロファイルが異なります。`HF_HOME` を `%BASE%\cache\huggingface` のような共通ディレクトリに固定し、双方のアカウントに `cache/` および `data/` への読み書き権限を付与してください（または WinSW サービスのログオンアカウントをタスク実行ユーザーと統一してください）。これにより約1.2GBのモデル二重ダウンロードやオフライン起動時のキャッシュ不整合を防げます。
+   - **Hugging Face モデルキャッシュの共有（重要）**: WinSW の既定実行アカウントは `LocalSystem` であり、タスクスケジューラ（通常ユーザー）とユーザープロファイルが異なります。`HF_HOME` を `%BASE%\cache\huggingface` のような共通ディレクトリに固定し、双方のアカウントに `cache/` および `data/` への読み書き権限を付与してください（または WinSW サービスのログオンアカウントをタスク実行ユーザーと統一してください）。これにより約1.2GBのモデル二重ダウンロードやオフライン起動時のキャッシュ不整合を防げます。初回モデルダウンロード完了後は、`redmine-rag-service.xml` に `<env name="HF_HUB_OFFLINE" value="1" />` を追加しておくと、起動時の Hugging Face Hub 問い合わせを完全に抑止できます。
 3. 管理者権限の PowerShell でサービスを登録・起動します。
 
 ```powershell
@@ -40,6 +40,7 @@ APIサーバーの常駐化に **WinSW (Windows Service Wrapper)** を、定期�
   - `MAX_TEXT_LENGTH`（既定 `4000`）
   - `PORT`（既定 `8000`、`POST http://127.0.0.1:<PORT>/admin/reload` の宛先決定に使用）
   - `HF_HOME`（WinSW と同じ `<リポジトリパス>\cache\huggingface` を指定してモデルキャッシュを共有）
+  - `HF_HUB_OFFLINE`（任意、初回モデルダウンロード完了後に `1` を設定推奨。Hugging Face Hub へのアクセスを抑止しローカルキャッシュのみ使用）
 
 ### 引数例
 

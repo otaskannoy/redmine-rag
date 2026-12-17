@@ -1108,3 +1108,36 @@
   1. メンテナー（2026-12-17、職場環境）：HX90 で `<HF_HOME>\hub\models--cl-nagoya--ruri-v3-310m\refs\main` の値を確認する（PowerShell の例：`Get-Content $env:HF_HOME\hub\models--cl-nagoya--ruri-v3-310m\refs\main`）。
   2. Claude Code：その値で `revision` を固定し、`HF_HUB_OFFLINE=1` を手順書に記載する PR を作成する。値が開発環境と異なる場合は、HX90 の値を使う。
   3. メンテナー：PR のマージ後に Issue #1 をクローズする。
+
+## 20261217-revpin
+
+- 日時：2026-12-17 10:25 +09:00
+- 担当：メンテナー（人：HX90キャッシュのリビジョン確認・タスク動作確認・直接コミット指示）、Gemini 4 Neon / Antigravity CLI（実装・テスト・ドキュメント反映）
+- テーマ：`cl-nagoya/ruri-v3-310m` の `revision` 固定および `HF_HUB_OFFLINE=1` 手順書追記
+- 課題：[Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1)
+- 確認した統合先のコミット：58af561（`origin/main`）
+- 前提・参照：[20261216-3z6bc9](devlog-0001.md#20261216-3z6bc9)、[20261216-hx90ok](devlog-0001.md#20261216-hx90ok)
+- 引継ぎ：HX90 実機キャッシュのリビジョン（`18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`）が開発環境（WSL）と一致することを確認し、`RuriEncoder` の `revision` 固定と `HF_HUB_OFFLINE=1` の手順書反映を実装・検証し、`main` へ直接コミットした。併せて HX90 では日次タスクスケジューラ（`Redmine RAG Daily Sync`）が `HOST=0.0.0.0` 修正後に `LastTaskResult=0` で正常完了することを確認済み。
+
+### [FACT] HX90 実機確認および revision 固定の実装・検証結果
+
+- HX90 実機確認（メンテナー実施）：
+  - `Get-Content D:\redmine-rag\cache\huggingface\hub\models--cl-nagoya--ruri-v3-310m\refs\main`：`18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`（開発環境 WSL と一致）。
+  - 日次タスク `Redmine RAG Daily Sync`（`--mode incremental --prune`）：当初 `HOST` を特定 LAN IP にしていたため `127.0.0.1:8000/admin/reload` 拒否で `LastTaskResult=1` となったが、`HOST=0.0.0.0` へ修正後に再実行し `LastTaskResult=0` を確認（2026-12-17 10:12 +09:00）。
+- 更新ファイル：
+  - [src/redmine_rag/embedding.py](../../src/redmine_rag/embedding.py)：`MODEL_REVISION = "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3"` を追加し、`RuriEncoder.__init__` で `model_name == MODEL_NAME` かつ `revision is None` の場合に既定リビジョンを渡すよう変更（明示 `revision` 指定にも対応）。
+  - [tests/test_embedding.py](../../tests/test_embedding.py)：`test_ruri_encoder_pins_default_revision_and_allows_override` を追加。
+  - [README.md](../../README.md)、[deploy/winsw/README.md](../../deploy/winsw/README.md)、[docs/design.md](../design.md)：`revision` 固定値と初回ダウンロード後の `HF_HUB_OFFLINE=1` 運用を追記（`deploy/winsw/redmine-rag.xml` 本体は初回自動DL互換のため未変更）。
+- 実行済み検証（最終コード編集後に実施）：
+  - `uv run --frozen --offline ruff format .`：`1 file reformatted, 30 files left unchanged`
+  - `uv run --frozen --offline ruff format --check .`：`31 files already formatted`
+  - `uv run --frozen --offline ruff check .`：`All checks passed!`
+  - `uv run --frozen --offline mypy src tests scripts`：`Success: no issues found in 22 source files`
+  - `uv run --frozen --offline pytest -v`：`92 passed`
+
+### [OPEN] push・Issue #1 クローズおよび後続作業
+
+- 確認済みの範囲：Issue #1 の最後の残項目（`revision` 固定）の実装・テスト・ドキュメント反映および全チェック通過完了。
+- 次の作業と担当：
+  1. メンテナー：本コミットを `origin/main` へ `push` し、[Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) をクローズする。
+  2. メンテナー：HX90 への最新 `main` 反映、WinSW サービス化（未実施の場合）、PR #4 のブラウザ確認、社内試用の案内と事例収集、および `20261216-hxbat5`・`20261216-psenv3` の担当欄（「AI」のみ）の訂正。

@@ -9,7 +9,7 @@
 ## 2. 技術スタック・実行環境
 
 - 実装言語: Python（Windowsネイティブ）
-- 埋め込みモデル: cl-nagoya/ruri-v3-310m（315M / 768次元 / Apache 2.0 / CPU実行）
+- 埋め込みモデル: cl-nagoya/ruri-v3-310m（315M / 768次元 / Apache 2.0 / CPU実行、リビジョン `18b60fb8c2b9df296fb4212bb7d23ef94e579cd3` で固定）
   - 接頭辞：チケット側 `検索文書: ` / 問い合わせ側 `検索クエリ: `
   - 最適化方針: まずは sentence-transformers（PyTorch CPU）で実測し、レイテンシやバッチ時間に問題がある場合のみ ONNX Runtime 化を検討する。
 - 実行環境: Minisforum HX90（Ryzen 9 5900HX / 32GB / Windows 11）
@@ -57,7 +57,7 @@
 - 公開形態: パブリックリポジトリ（MITライセンス）。
 - 機密情報・環境変数管理: Redmine APIキー、Redmine URL、対象プロジェクトIDなどの社内固有情報はプロセス環境変数（PowerShell、タスクスケジューラ実行ユーザーの環境変数、または WinSW の `<env>`）から供給する。`.env` ファイルの作成・読み込みは禁止し、リポジトリには定義例としての `.env.example` のみを置く（LLMにも機密値は渡さない）。
 - キャッシュ・通信の注意点:
-  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通の絶対パス（例: `%BASE%\cache\huggingface`。WinSW の `%BASE%` は WinSW の実行ファイルと設定 XML を置いたディレクトリの絶対パスに展開される）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。
+  - WinSW（既定 `LocalSystem`）とタスクスケジューラ実行ユーザー間のモデルキャッシュ二重取得・不整合を防ぐため、`HF_HOME` を共通の絶対パス（例: `%BASE%\cache\huggingface`。WinSW の `%BASE%` は WinSW の実行ファイルと設定 XML を置いたディレクトリの絶対パスに展開される）へ固定する運用を推奨する（[deploy/winsw/README.md](../deploy/winsw/README.md) 参照）。初回モデルダウンロード完了後は `HF_HUB_OFFLINE=1` を設定し、以後の起動時はローカルキャッシュのみを使用する。
   - `REDMINE_URL` が平文 `http://` の場合は APIキー平文送信リスクを知らせる警告ログを出力する（可能なら `https://` を使用する）。
 - 留保事項: gitleaks や pre-commit フックによる機械的ブロックは初期段階では見送り、必要に応じて後から導入する。
 
@@ -98,6 +98,7 @@
 - `SEARCH_RATE_LIMIT_REQUESTS` / `SEARCH_RATE_LIMIT_WINDOW_SECONDS`: 送信元IPごとの検索レート制限回数とウィンドウ秒数（既定 60回 / 60秒、`0` で制限無効）
 - `ENABLE_DOCS`: Swagger `/docs`・`/redoc`・`/openapi.json` の有効化（既定 `false`）
 - `HF_HOME`: Hugging Face のモデルキャッシュの場所（アプリではなく `sentence-transformers` / `huggingface_hub` が参照する。WinSW とタスクスケジューラでキャッシュを共有するため、両方に同じ**絶対パス**を指定することを推奨。相対パスは作業ディレクトリによって指す場所が変わる）
+- `HF_HUB_OFFLINE`: `huggingface_hub` のオフラインモード（`1` でローカルキャッシュのみ使用。初回モデルダウンロード完了後の運用時に設定推奨）
 
 .env ファイルは作成・読み込み禁止。設定項目は .env.example のみに定義すること。
 

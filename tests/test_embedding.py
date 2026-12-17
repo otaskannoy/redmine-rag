@@ -8,7 +8,10 @@ import pytest
 
 from redmine_rag.embedding import (
     DOCUMENT_PREFIX,
+    MODEL_NAME,
+    MODEL_REVISION,
     QUERY_PREFIX,
+    RuriEncoder,
     build_document_text,
     build_query_text,
     format_custom_fields_text,
@@ -95,4 +98,37 @@ def test_serialize_custom_fields_handles_empty_and_special_values() -> None:
     assert json.loads(serialized) == [
         {"name": "現象", "value": "接続エラー\nERROR: connection refused"},
         {"name": "対応 内容", "value": "再起動を実施"},
+    ]
+
+
+def test_ruri_encoder_pins_default_revision_and_allows_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    class _FakeSentenceTransformer:
+        def __init__(
+            self,
+            model_name: str,
+            *,
+            device: str = "cpu",
+            revision: str | None = None,
+        ) -> None:
+            calls.append((model_name, device, revision))
+
+    monkeypatch.setattr("sentence_transformers.SentenceTransformer", _FakeSentenceTransformer)
+
+    default_encoder = RuriEncoder()
+    assert default_encoder.revision == MODEL_REVISION
+
+    override_encoder = RuriEncoder(revision="custom-rev")
+    assert override_encoder.revision == "custom-rev"
+
+    other_encoder = RuriEncoder(model_name="other/model")
+    assert other_encoder.revision is None
+
+    assert calls == [
+        (MODEL_NAME, "cpu", MODEL_REVISION),
+        (MODEL_NAME, "cpu", "custom-rev"),
+        ("other/model", "cpu", None),
     ]

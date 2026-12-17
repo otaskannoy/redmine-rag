@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
 MODEL_NAME = "cl-nagoya/ruri-v3-310m"
+MODEL_REVISION = "18b60fb8c2b9df296fb4212bb7d23ef94e579cd3"
 EMBEDDING_DIM = 768
 DOCUMENT_PREFIX = "検索文書: "
 QUERY_PREFIX = "検索クエリ: "
@@ -112,6 +113,7 @@ class RuriEncoder:
         *,
         device: str = "cpu",
         threads: int | None = None,
+        revision: str | None = None,
     ) -> None:
         import torch
         from sentence_transformers import SentenceTransformer
@@ -121,9 +123,19 @@ class RuriEncoder:
                 raise ValueError(f"threads must be positive, got {threads}")
             torch.set_num_threads(threads)
 
+        effective_revision = (
+            revision
+            if revision is not None
+            else (MODEL_REVISION if model_name == MODEL_NAME else None)
+        )
         self.model_name = model_name
         self.device = device
-        self._model: Any = SentenceTransformer(model_name, device=device)
+        self.revision = effective_revision
+        self._model: Any = SentenceTransformer(
+            model_name,
+            device=device,
+            revision=effective_revision,
+        )
 
     def encode_documents(
         self,

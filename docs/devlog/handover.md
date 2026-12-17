@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
-- 最終更新：2026-12-16
-- 自分のログの反映済み位置：[20261216-3z6bc9（Issue #1 残り3項目の採否）](devlog-0001.md#20261216-3z6bc9)
+- 最終更新：2026-12-17
+- 自分のログの反映済み位置：[20261217-revpin（ruri-v3-310mのrevision固定・HF_HUB_OFFLINE手順追記）](devlog-0001.md#20261217-revpin)
 
 ## 進行中の作業
 
@@ -12,5 +12,5 @@
 - HX90 実機にて `uv sync`、ベンチマーク（11,000件推定 約4時間、クエリ推論 mean 93.9 ms、行列積 0.87 ms、`MAX_TEXT_LENGTH=4000` 確定）、7日分スモーク（69件・UI確認OK）、非管理者専用ユーザー切替、初回全件同期（11,019件）、`prune`（`deleted=2`、計 11,017件）まで完了。[セッション記録](devlog-0001.md#20261216-hx90ok)
 - 社内フィードバック募集キット [docs/feedback-kit.md](../feedback-kit.md)（`711201f`）を追加済み。案内文の送付と事例収集（30〜50件、Recall@5・失敗分類A〜F）は配備後に実施する。[セッション記録](devlog-0001.md#20261216-b94vzb)
 - ドキュメントと実装の差異を点検し、見つかった6件（design.md の未実装の reload 方式の記述、API 仕様の不足、同期コマンドのヘルプ文言、`MAX_TEXT_LENGTH` と問い合わせ上限の関係、`HF_HOME` の記載漏れ、README 冒頭の説明）を修正した。あわせて不要になった `get_latest_updated_on` を削除した。[PR #7](https://github.com/otaskannoy/redmine-rag/pull/7) で2回のレビュー（いずれもマージ可、軽微指摘はすべて反映）を経て `main` へマージした。[セッション記録](devlog-0001.md#20261216-hjtoui)・[レビュー対応](devlog-0001.md#20261216-txneu6)・[マージ](devlog-0001.md#20261216-4hrcjy)
-- [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) の残り3項目の採否を確定し、Issue にコメントした（`prune` 時のフィールド絞り込みは不採用、5年超チケットの整理は PR #3 で対応済み、HF モデルの `revision` 固定は採用）。`revision` 固定は、HX90 のモデルキャッシュのリビジョン確認を待って実装し、PR のマージ後に Issue #1 をクローズする。[セッション記録](devlog-0001.md#20261216-3z6bc9)
-- 残作業（メンテナー担当）：11,017件全件 DB での検索確認、WinSW 常駐サービス・ファイアウォール・タスクスケジューラ配備（環境変数スクリプトのリポジトリ外配置確認および `docs/design.md` セクション5の残り要確認事項確認を含む）、日次タスクは `--mode incremental --prune` で登録、HX90 への最新 `main` の取り込み、PR #4 のマージ後のブラウザ確認（2026-12-17、確認項目は[マージの記録](devlog-0001.md#20261216-2kticx)）、HX90 のモデルキャッシュのリビジョン確認（`revision` 固定用、2026-12-17）、社内試用の案内と事例収集、および `20261216-hxbat5`・`20261216-psenv3` の担当欄（「AI」のみ）の訂正。
+- [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) の残り3項目の採否（[20261216-3z6bc9](devlog-0001.md#20261216-3z6bc9)）に基づき、HX90 実機キャッシュの `revision`（`18b60fb8c2b9df296fb4212bb7d23ef94e579cd3`、開発環境と一致）を確認したうえで `RuriEncoder` の `revision` 固定と `HF_HUB_OFFLINE=1` の手順書追記を実装・検証し、`main` へ直接コミット済み（`pytest` 92 passed・`ruff`・`mypy` 全通過）。あわせて HX90 の日次タスクスケジューラ（`Redmine RAG Daily Sync`）も `LastTaskResult=0` で動作確認済み。[セッション記録](devlog-0001.md#20261217-revpin)
+- 残作業（メンテナー担当）：`origin/main` への `push` と [Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) のクローズ、HX90 への最新 `main` 取り込み、WinSW 常駐サービス・ファイアウォール確認（未実施の場合）、PR #4 のマージ後のブラウザ確認（確認項目は[マージの記録](devlog-0001.md#20261216-2kticx)）、社内試用の案内と事例収集、および `20261216-hxbat5`・`20261216-psenv3` の担当欄（「AI」のみ）の訂正。
