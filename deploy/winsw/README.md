@@ -85,3 +85,26 @@ Slack Socket Mode アダプタ（`redmine-rag-slack`）を併用する場合は�
    ```powershell
    uv run --extra slack redmine-rag-slack-stats
    ```
+
+## 4. 最新版の適用（アップデート手順）
+
+稼働中の実行ホストへ最新版を反映する手順です（Windows ではサービス起動中に `.exe` を上書きできないため、必ずサービスを停止してから `uv sync` を実行します）。
+
+1. 開発 PC 側で [scripts/export_deploy.bat](../../scripts/export_deploy.bat) を実行して配布用フォルダ（既定 `..\redmine-rag-deploy`）を作成します（実行ホスト上で直接 `git pull` できる場合はそれで構いません）。
+2. 実行ホストの管理者権限 PowerShell（リポジトリルート）で、稼働中の WinSW サービスを停止します：
+   ```powershell
+   .\redmine-rag-slack-service.exe stop   # Slack アダプタ併用時
+   .\redmine-rag-service.exe stop
+   ```
+3. 配布用フォルダの中身をリポジトリルートへ上書きコピーします（既存の `data\`、`cache\`、`logs\`、`*-service.exe` / `.xml` はそのまま保持されます）。
+4. 依存パッケージとアプリ本体を同期します（**Slack アダプタ併用時は必ず `--extra slack` を付与**してください）：
+   ```powershell
+   uv sync --extra slack   # 検索サーバー単体構成の場合は uv sync
+   ```
+5. サービスを起動し、稼働とヘルスチェック（必要に応じて Slack `/redmine` 応答）を確認します：
+   ```powershell
+   .\redmine-rag-service.exe start
+   .\redmine-rag-slack-service.exe start   # Slack アダプタ併用時
+   Get-Service -Name "redmine-rag","redmine-rag-slack" | Select-Object Name, Status, StartType
+   Invoke-RestMethod http://127.0.0.1:8000/health
+   ```

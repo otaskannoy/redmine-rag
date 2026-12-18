@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-18
-- 自分のログの反映済み位置：[20261218-genhost（公開ドキュメントのHX90表記汎用化）](devlog-0001.md#20261218-genhost)
+- 自分のログの反映済み位置：[20261218-upddoc（WinSW最新版の適用手順追記）](devlog-0001.md#20261218-upddoc)
 
 ## 進行中の作業
 
@@ -18,4 +18,5 @@
 - HX90 実機にてコンボボックス版 Slack アダプタ（`d280f54`）の実機確認を完了し、WinSW 2 つ目サービス `redmine-rag-slack`（`Redmine RAG Slack Adapter`）の登録・起動（`Status=Running` / `StartType=Automatic`）まで完了（その後 `d873280` にて見出し太字修正）。あわせて社内周知用の全体構成・データフロー図 `docs/images/redmine-rag-overview.png` を作成し、`README.md` 冒頭へ掲載した（`docs/images/redmine-icon.png` は `.gitignore` でローカル保持）。[セッション記録](devlog-0001.md#20261218-imgdoc)
 - [AGENTS.md](../../AGENTS.md) に「4. プルリクエスト運用」を追加し、PR へ修正コミットをプッシュした後にエージェントが `gh` CLI で `/gemini review` をコメントして Gemini Code Assist の再レビューをトリガーする運用を明文化した。[セッション記録](devlog-0001.md#20261218-prrule)
 - 公開ドキュメントおよびテンプレートスクリプト内の `HX90` 表記を汎用表現（「実行マシン（Windows 11）」「参考実測環境」等）へ統一し、`scripts/export_hx90.bat` を `scripts/export_deploy.bat` へ改名した。[セッション記録](devlog-0001.md#20261218-genhost)
+- [deploy/winsw/README.md](../../deploy/winsw/README.md) に「4. 最新版の適用（アップデート手順）」を追記した。[セッション記録](devlog-0001.md#20261218-upddoc)
 - 残作業（メンテナー担当）：WinSW 常駐状態での `/redmine` 疎通確認、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。

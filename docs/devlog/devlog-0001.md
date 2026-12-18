@@ -1566,3 +1566,24 @@
 - 次の作業と担当：
   1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
   2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261218-upddoc
+
+- 日時：2026-12-18 13:47 +09:00
+- 担当：メンテナー（人：最新版適用手順の追記指示）、Gemini 4 Neon / Antigravity CLI（手順書追記・開発ログ記録）
+- テーマ：[deploy/winsw/README.md](../../deploy/winsw/README.md) に実行ホストへの最新版適用（アップデート）手順を追記
+- 課題：winsw-update-procedure
+- 確認した統合先のコミット：48fa40f（`origin/main`）
+- 前提・参照：[20261218-genhost](devlog-0001.md#20261218-genhost)、[deploy/winsw/README.md](../../deploy/winsw/README.md)
+- 引継ぎ：[deploy/winsw/README.md](../../deploy/winsw/README.md) にサービス停止→上書き展開→`uv sync --extra slack`→再起動・確認の一連のアップデート手順を追記し、`main` へ反映する。
+
+### [FACT] 追記内容と確認結果
+
+- [deploy/winsw/README.md](../../deploy/winsw/README.md) に「4. 最新版の適用（アップデート手順）」を追加（`export_deploy.bat` による展開、両 WinSW サービスの停止、`--extra slack` 付き同期、再起動・`Get-Service` / `/health` 確認）。
+- ドキュメント更新のみのためテストは再実行していない（`git diff --check` で書式確認）。
+
+### [OPEN] 運用開始前の確認事項
+
+- 次の作業と担当：
+  1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
