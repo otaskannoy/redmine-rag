@@ -1538,3 +1538,31 @@
 - 次の作業と担当：
   1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
   2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261218-genhost
+
+- 日時：2026-12-18 12:52 +09:00
+- 担当：メンテナー（人：公開ドキュメントの環境固有表記見直し指示）、Gemini 4 Neon / Antigravity CLI（ドキュメント・スクリプト汎用化・記録）
+- テーマ：公開ドキュメント・スクリプトの `HX90` 表記を汎用表現へ統一
+- 課題：generic-host-terminology
+- 確認した統合先のコミット：ee952cc（`origin/main`）
+- 前提・参照：[20261218-prrule](devlog-0001.md#20261218-prrule)
+- 引継ぎ：公開ドキュメントおよびテンプレートスクリプト内の `HX90` 表記を「実行マシン（Windows 11）」「参考実測環境」などの汎用表現へ置き換え、`scripts/export_hx90.bat` を `scripts/export_deploy.bat` へリネームして `main` へ反映する。過去の開発ログ（`docs/devlog/`）の履歴記述は事実記録として維持した。
+
+### [FACT] 変更ファイルと確認結果
+
+- 更新した公開ドキュメント・スクリプト：
+  - [README.md](../../README.md)
+  - [deploy/winsw/README.md](../../deploy/winsw/README.md)
+  - [docs/design.md](../design.md)
+  - [docs/feedback-kit.md](../feedback-kit.md)
+  - [docs/slack-adapter-design.md](../slack-adapter-design.md)
+  - [scripts/set_env.example.ps1](../../scripts/set_env.example.ps1)
+  - [scripts/export_deploy.bat](../../scripts/export_deploy.bat)（`scripts/export_hx90.bat` から `git mv` で改名し、既定出力先を `..\redmine-rag-deploy` へ変更）
+- 確認：`git grep -in "hx90" -- ':!docs/devlog/*'` が 0 件であることを確認。コード変更なしのためテストは再実行していない（`git diff --check` で書式確認）。
+
+### [OPEN] 運用開始前の確認事項
+
+- 次の作業と担当：
+  1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。

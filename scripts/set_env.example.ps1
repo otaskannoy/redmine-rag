@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    HX90 (Windows 11 PowerShell) 向け環境変数設定スクリプトのサンプル。
+    Windows 11 (PowerShell) 向け環境変数設定スクリプトのサンプル。
 
 .DESCRIPTION
     本ファイルはテンプレートです。APIキーや社内URLなどの実値を直接記入して

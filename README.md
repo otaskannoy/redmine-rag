@@ -60,7 +60,7 @@ Redmineチケットの類似検索RAG。ruri-v3で埋め込み、問い合わせ
    ```powershell
    uv run redmine-rag-server
    ```
-   - LAN 内の別 PC からアクセスする場合は、HX90 の Windows Defender ファイアウォールで `PORT`（既定 TCP `8000`）の受信を許可してください。
+   - LAN 内の別 PC からアクセスする場合は、実行マシン（Windows 11）の Windows Defender ファイアウォールで `PORT`（既定 TCP `8000`）の受信を許可してください。
    - `POST /admin/reload` は `127.0.0.1` 宛てで呼び出されるため、`HOST` は既定の `0.0.0.0`（ローカル専用時は `127.0.0.1`）のままとし、特定の LAN IP には固定しないでください。
 
 ### 運用・検証用コマンド

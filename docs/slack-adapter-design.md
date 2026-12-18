@@ -1,14 +1,14 @@
 # redmine-rag Slackアダプタ設計メモ（2026-12-16）
 
-前提: HX90社内LAN運用中（DB 11,017件、クエリ約94ms）、外部公開なし、UTMあり。
+前提: 社内LAN専用PC（Windows 11）で運用中（DB 11,017件、クエリ約94ms）、外部公開なし、UTMあり。
 Slack プラン: Free プラン（監査ログ・SSO なし、インテグレーション上限 10 個、履歴保持 90 日、グローバル機械学習モデルへのデータ利用オプトアウト状況を確認・対応する前提）。
-方針: Slack Socket Mode（HX90から外向きWebSocket接続）。ポート開放・トンネル・公開URL不要。セキュリティ最小化方針（最小送信＋タイトル自動マスク＋専用チャンネル限定＋ローカル監査ログ）を採用する。
+方針: Slack Socket Mode（社内PCから外向きWebSocket接続）。ポート開放・トンネル・公開URL不要。セキュリティ最小化方針（最小送信＋タイトル自動マスク＋専用チャンネル限定＋ローカル監査ログ）を採用する。
 検索コアは既存FastAPIを再利用し、アダプタは薄い別プロセスにする。Web UIは残す。
 
 ## 構成
 
 ```
-Slack ──Socket Mode(WebSocket, 外向き)──> slack_adapter (Bolt for Python, HX90常駐)
+Slack ──Socket Mode(WebSocket, 外向き)──> slack_adapter (Bolt for Python, ローカル常駐)
                                               │ POST http://127.0.0.1:<PORT>/search
                                               v
                                          既存FastAPI検索サーバー
@@ -153,13 +153,13 @@ CREATE TABLE feedback (
 
 ## 実装の切り方（委譲用）
 
-0. UTM 配下の HX90 から Slack Socket Mode（外向き WebSocket）が通るかの最小疎通確認（2026-12-17 確認完了：専用プライベートチャンネルで `/redmine テスト` の ephemeral 応答を確認）
+0. UTM 配下の実行マシンから Slack Socket Mode（外向き WebSocket）が通るかの最小疎通確認（2026-12-17 確認完了：専用プライベートチャンネルで `/redmine テスト` の ephemeral 応答を確認）
 1. マニフェスト＋アダプタ雛形（`/redmine` → `SLACK_ALLOWED_CHANNEL_IDS` ホワイトリスト制御（未設定時は全拒否）→ `/search` → ephemeral表示、モックでテスト）
 2. Block Kit整形（タイトルの個人情報自動マスク・一意 `action_id`・75文字切り詰め・エスケープの単体テスト）
 3. 監査ログ・フィードバック記録（ボタン＋モーダル＋SQLite、カテゴリ絞り込み再検索、feedback集計の簡易CLI）
 4. WinSWサービス定義（2つ目）＋ `.gitignore` 更新＋運用手順（トークン発行、再インストール時の注意）
 
-各段階で実Slack接続は不要（Boltのハンドラを直接呼ぶテストで足りる）。実機確認はHX90＋テストチャンネルで最後に1回。
+各段階で実Slack接続は不要（Boltのハンドラを直接呼ぶテストで足りる）。実機確認は実行マシン＋テストチャンネルで最後に1回。
 
 ## 未決定
 

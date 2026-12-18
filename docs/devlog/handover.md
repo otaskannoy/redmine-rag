@@ -1,14 +1,14 @@
 # 引継ぎサマリ
 
 - 最終更新：2026-12-18
-- 自分のログの反映済み位置：[20261218-prrule（PR更新時/gemini reviewルール追記）](devlog-0001.md#20261218-prrule)
+- 自分のログの反映済み位置：[20261218-genhost（公開ドキュメントのHX90表記汎用化）](devlog-0001.md#20261218-genhost)
 
 ## 進行中の作業
 
 - [GitHub PR #2](https://github.com/otaskannoy/redmine-rag/pull/2)（[Issue #1](https://github.com/otaskannoy/redmine-rag/issues/1) 案1の12項目＋レビュー軽微指摘反映）を `main`（`f2223bb`）へマージし、`fix/issue-1-review-fixes` ブランチを削除済み。Issue #1 へ進捗コメント（https://github.com/otaskannoy/redmine-rag/issues/1#issuecomment-7752714415 ）を投稿し、残る低優先 minor 項目（うちカスタムフィールドパーサ改善は解消済み、残り3項目）のためオープンのままとしている。[セッション記録](devlog-0001.md#20261216-mrg2p1)
 - リポジトリ全体レビュー（[20261216-b0oa3q](devlog-0001.md#20261216-b0oa3q)）の全7項目およびサブプロジェクト確認事項はすべて対応完了（`446d6f9` でコミット済み、`pytest` 87 passed・`ruff`・`mypy` 全通過確認済み）。[セッション記録](devlog-0001.md#20261216-rev7x9)
 - 2回目の全体レビュー（[20261216-q8w3nd](devlog-0001.md#20261216-q8w3nd)）の指摘は、すべて対応を終えた。指摘2・3は [PR #3](https://github.com/otaskannoy/redmine-rag/pull/3)（[採否](devlog-0001.md#20261216-eh4fht)・[レビュー対応](devlog-0001.md#20261216-3z4b6e)）、指摘1の手順追記と指摘5（CI 以外）は [PR #4](https://github.com/otaskannoy/redmine-rag/pull/4)（[採否と実装](devlog-0001.md#20261216-h7vtsx)・[レビュー対応](devlog-0001.md#20261216-82vnae)・[マージ](devlog-0001.md#20261216-2kticx)）、指摘1のコード修正（中断した `full` の続きを次の `incremental` が自動で補う）は [PR #6](https://github.com/otaskannoy/redmine-rag/pull/6)（[Issue #5](https://github.com/otaskannoy/redmine-rag/issues/5) は完了。[実装](devlog-0001.md#20261216-9x195b)・[レビュー対応](devlog-0001.md#20261216-ukkiew)・[マージ](devlog-0001.md#20261216-q81pzw)）でそれぞれ `main` へマージ済み（`pytest` 92 passed）。指摘4は見送り、CI は追加しない。残るのは PR #4 のブラウザでの表示確認（文字数表示・エラー表示・JST 表示）で、メンテナーの判断によりマージ後の 2026-12-17 に職場環境で行う。
-- HX90 持ち込み用クリーン展開バッチ [scripts/export_hx90.bat](../../scripts/export_hx90.bat)（`fba4b7a`）および PowerShell 環境変数設定サンプル [scripts/set_env.example.ps1](../../scripts/set_env.example.ps1)（`fee018f`）を追加済み。[セッション記録](devlog-0001.md#20261216-psenv3)
+- 配布用クリーン展開バッチ [scripts/export_deploy.bat](../../scripts/export_deploy.bat)（旧 `scripts/export_hx90.bat`、`fba4b7a`）および PowerShell 環境変数設定サンプル [scripts/set_env.example.ps1](../../scripts/set_env.example.ps1)（`fee018f`）を追加済み。[セッション記録](devlog-0001.md#20261216-psenv3)
 - HX90 実機にて `uv sync`、ベンチマーク（11,000件推定 約4時間、クエリ推論 mean 93.9 ms、行列積 0.87 ms、`MAX_TEXT_LENGTH=4000` 確定）、7日分スモーク（69件・UI確認OK）、非管理者専用ユーザー切替、初回全件同期（11,019件）、`prune`（`deleted=2`、計 11,017件）まで完了。[セッション記録](devlog-0001.md#20261216-hx90ok)
 - 社内フィードバック募集キット [docs/feedback-kit.md](../feedback-kit.md)（`711201f`）を追加済み。案内文の送付と事例収集（30〜50件、Recall@5・失敗分類A〜F）は配備後に実施する。[セッション記録](devlog-0001.md#20261216-b94vzb)
 - ドキュメントと実装の差異を点検し、見つかった6件（design.md の未実装の reload 方式の記述、API 仕様の不足、同期コマンドのヘルプ文言、`MAX_TEXT_LENGTH` と問い合わせ上限の関係、`HF_HOME` の記載漏れ、README 冒頭の説明）を修正した。あわせて不要になった `get_latest_updated_on` を削除した。[PR #7](https://github.com/otaskannoy/redmine-rag/pull/7) で2回のレビュー（いずれもマージ可、軽微指摘はすべて反映）を経て `main` へマージした。[セッション記録](devlog-0001.md#20261216-hjtoui)・[レビュー対応](devlog-0001.md#20261216-txneu6)・[マージ](devlog-0001.md#20261216-4hrcjy)
@@ -17,4 +17,5 @@
 - [docs/slack-adapter-design.md](../slack-adapter-design.md) に基づき、Slack Socket Mode アダプタ一式（`--extra slack` 構成、Muse・Gemini Code Assist のレビュー指摘反映）を [PR #8](https://github.com/otaskannoy/redmine-rag/pull/8) にて `main` へマージ済み。さらに HX90 初回実機確認のフィードバックを受け、カテゴリ絞り込みをボタン群から `external_select`＋`GET /categories` の入力補完つきコンボボックス（案 A）へ差し替え、`pytest` 114 passed・`ruff`・`mypy` 全通過を確認済み。[セッション記録](devlog-0001.md#20261217-slkcmb)
 - HX90 実機にてコンボボックス版 Slack アダプタ（`d280f54`）の実機確認を完了し、WinSW 2 つ目サービス `redmine-rag-slack`（`Redmine RAG Slack Adapter`）の登録・起動（`Status=Running` / `StartType=Automatic`）まで完了（その後 `d873280` にて見出し太字修正）。あわせて社内周知用の全体構成・データフロー図 `docs/images/redmine-rag-overview.png` を作成し、`README.md` 冒頭へ掲載した（`docs/images/redmine-icon.png` は `.gitignore` でローカル保持）。[セッション記録](devlog-0001.md#20261218-imgdoc)
 - [AGENTS.md](../../AGENTS.md) に「4. プルリクエスト運用」を追加し、PR へ修正コミットをプッシュした後にエージェントが `gh` CLI で `/gemini review` をコメントして Gemini Code Assist の再レビューをトリガーする運用を明文化した。[セッション記録](devlog-0001.md#20261218-prrule)
+- 公開ドキュメントおよびテンプレートスクリプト内の `HX90` 表記を汎用表現（「実行マシン（Windows 11）」「参考実測環境」等）へ統一し、`scripts/export_hx90.bat` を `scripts/export_deploy.bat` へ改名した。[セッション記録](devlog-0001.md#20261218-genhost)
 - 残作業（メンテナー担当）：WinSW 常駐状態での `/redmine` 疎通確認、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。

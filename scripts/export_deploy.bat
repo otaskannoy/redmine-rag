@@ -4,7 +4,7 @@ setlocal EnableExtensions
 for %%I in ("%~dp0..") do set "REPO_ROOT=%%~fI"
 
 if "%~1"=="" (
-    for %%I in ("%REPO_ROOT%\..\redmine-rag-hx90") do set "DST=%%~fI"
+    for %%I in ("%REPO_ROOT%\..\redmine-rag-deploy") do set "DST=%%~fI"
 ) else (
     for %%I in ("%~1") do set "DST=%%~fI"
 )
