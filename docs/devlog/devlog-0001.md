@@ -1511,3 +1511,30 @@
 - 次の作業と担当：
   1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
   2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
+
+## 20261218-prrule
+
+- 日時：2026-12-18 09:48 +09:00
+- 担当：メンテナー（人：PR更新時 `/gemini review` ルール採用指示）、Gemini 4 Neon / Antigravity CLI（AGENTS.md更新・開発ログ記録）
+- テーマ：PR 更新時の `/gemini review` コメント運用を [AGENTS.md](../../AGENTS.md) へ追加
+- 課題：pr-gemini-rereview-rule
+- 確認した統合先のコミット：e10026a（`origin/main`）
+- 前提・参照：[AGENTS.md](../../AGENTS.md)、[20261218-imgdoc](devlog-0001.md#20261218-imgdoc)
+- 引継ぎ：オープン中の PR へ修正コミットをプッシュした後、エージェント側が `gh` CLI で `/gemini review` をコメントする運用ルールを [AGENTS.md](../../AGENTS.md) の「4. プルリクエスト運用」に明文化した。
+
+### [DECISION] PR 更新時に `/gemini review` を自動コメントする運用ルールを採用
+
+- 承認者と根拠：メンテナー。Gemini Code Assist for GitHub は新規 PR 作成時のみ自動起動する仕様のため、本セッションでの「こちら側のルールで、PR更新後に、`/gemini review` をコメントする様にできる？」→「進めて」という指示により採用。
+- 適用範囲と反映先（[AGENTS.md](../../AGENTS.md)）：
+  - オープン中の PR へ修正コミットをプッシュした後は、`gh` CLI で該当 PR へ `/gemini review` とコメントする（PR 新規作成時およびマージ直前の開発ログ記録のみのコミット時は不要）。
+  - `gh` CLI が使えない環境では自動投稿せずメンテナーへ投稿を依頼する。
+
+### [FACT] 検証状況
+
+- ドキュメント更新のみのためテストは再実行していない（`git diff --check` で書式確認）。
+
+### [OPEN] 運用開始前の確認事項
+
+- 次の作業と担当：
+  1. メンテナー：WinSW サービス常駐状態での `/redmine` 応答（太字見出し反映・アイコン表示含む）および再起動後の自動復帰を確認する。
+  2. メンテナー：社内利用ルール（Slack 送信の社内承認、ログ保持期間、グローバル ML オプトアウト状況）を運用開始前に最終確認し、社内試用・フィードバック収集（[docs/feedback-kit.md](../feedback-kit.md)）を進める。
