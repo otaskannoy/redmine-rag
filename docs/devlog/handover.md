@@ -1,7 +1,7 @@
 # 引継ぎサマリ
 
-- 最終更新：2026-12-18
-- 自分のログの反映済み位置：[20261218-upddoc（WinSW最新版の適用手順追記）](devlog-0001.md#20261218-upddoc)
+- 最終更新：2026-12-19
+- 自分のログの反映済み位置：[20261219-slkchk（WinSW常駐下/redmine最終疎通完了・管理職向け試験運用中）](devlog-0001.md#20261219-slkchk)
 
 ## 進行中の作業
 
@@ -19,4 +19,5 @@
 - [AGENTS.md](../../AGENTS.md) に「4. プルリクエスト運用」を追加し、PR へ修正コミットをプッシュした後にエージェントが `gh` CLI で `/gemini review` をコメントして Gemini Code Assist の再レビューをトリガーする運用を明文化した。[セッション記録](devlog-0001.md#20261218-prrule)
 - 公開ドキュメントおよびテンプレートスクリプト内の `HX90` 表記を汎用表現（「実行マシン（Windows 11）」「参考実測環境」等）へ統一し、`scripts/export_hx90.bat` を `scripts/export_deploy.bat` へ改名した。[セッション記録](devlog-0001.md#20261218-genhost)
 - [deploy/winsw/README.md](../../deploy/winsw/README.md) に「4. 最新版の適用（アップデート手順）」を追記した。[セッション記録](devlog-0001.md#20261218-upddoc)
-- 残作業（メンテナー担当）：WinSW 常駐状態での `/redmine` 疎通確認、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。
+- WinSW 常駐状態での `/redmine` 最終疎通確認（見出し太字修正 `d873280` 反映・アイコン表示・再起動後の自動復帰）を完了。現在は試験運用中として管理職に操作感をヒアリング中。[セッション記録](devlog-0001.md#20261219-slkchk)
+- 残作業（メンテナー担当）：管理職ヒアリング結果の整理・改善判断、Slack 社内承認・ログ保持期間・ML オプトアウトの最終確認、および社内試用の案内と事例収集（[docs/feedback-kit.md](../feedback-kit.md)）。
